@@ -538,11 +538,13 @@
       }
 
       function renderFoodList(keyword) {
-        var kw = (keyword || '').trim().toLowerCase();
+        var tokens = (keyword || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
         var filtered = getAllFoods().filter(function (f) {
           var catOk = activeCat === '全部' || (f.category || '自定义') === activeCat;
-          var kwOk = !kw || f.name.toLowerCase().indexOf(kw) !== -1 || (f.category || '').toLowerCase().indexOf(kw) !== -1;
-          return catOk && kwOk;
+          if (!catOk) return false;
+          if (tokens.length === 0) return true;
+          var haystack = (f.name + ' ' + (f.category || '')).toLowerCase();
+          return tokens.every(function (t) { return haystack.indexOf(t) !== -1; });
         });
         listEl.innerHTML = filtered.map(function (f) {
           var isSel = selectedFood && f.id === selectedFood.id;

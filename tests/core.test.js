@@ -362,11 +362,12 @@
   });
 
   // 21. Expanded built-in food catalog integrity, Atwater consistency & realistic edible portions
-  test('expanded food catalog has 150+ unique foods, valid Atwater macros, and realistic chicken leg portions', function () {
+  test('expanded food catalog has 350+ unique foods, valid Atwater macros, and realistic chicken leg portions', function () {
     var Cat = root.FitCatalog;
     if (!Cat) return;
-    assertEqual(Cat.BUILTIN_FOODS.length >= 150, true, 'catalog expanded to 150+ foods');
+    assertEqual(Cat.BUILTIN_FOODS.length >= 350, true, 'catalog expanded to 350+ foods (got ' + Cat.BUILTIN_FOODS.length + ')');
     assertEqual(Cat.FOOD_CATEGORIES.indexOf('家常菜') !== -1, true, 'includes 家常菜 category');
+    assertEqual(Cat.FOOD_CATEGORIES.indexOf('零食甜点') !== -1, true, 'includes 零食甜点 category');
 
     var seen = {};
     var seenNames = {};
@@ -381,11 +382,11 @@
       if (Cat.FOOD_CATEGORIES.indexOf(f.category) === -1) {
         throw new Error('Unknown food category for ' + f.id + ': ' + f.category);
       }
-      var macroSum = f.proteinPer100g + f.carbsPer100g + f.fatPer100g;
+      var macroSum = f.proteinPer100g + f.carbsPer100g + f.fatPer100g + (f.alcoholPer100g || 0);
       if (macroSum > 100.5) {
         throw new Error('Macros exceed 100g/100g for ' + f.id + ': ' + macroSum);
       }
-      var atwater = f.proteinPer100g * 4 + f.carbsPer100g * 4 + f.fatPer100g * 9;
+      var atwater = f.proteinPer100g * 4 + f.carbsPer100g * 4 + f.fatPer100g * 9 + (f.alcoholPer100g || 0) * 7;
       var tol = Math.max(25, f.kcalPer100g * 0.25);
       if (Math.abs(f.kcalPer100g - atwater) > tol) {
         throw new Error('Atwater mismatch for ' + f.id + ': kcal=' + f.kcalPer100g + ', atwater=' + atwater.toFixed(1));
