@@ -85,6 +85,7 @@
   test('sleep duration handles cross-midnight and regularity MAD classifies correctly', function () {
     assertEqual(Calc.calculateSleepDurationMin('23:30', '07:00'), 450);
     assertEqual(Calc.calculateSleepDurationMin('00:30', '07:30'), 420);
+    assertEqual(Calc.calculateSleepDurationMin('23:30', '23:30'), null, 'identical bed/wake must be rejected');
     assertEqual(Calc.calculateSleepDurationMin('invalid', '07:00'), null);
 
     var reg = Calc.calculateSleepRegularity(['23:20', '23:40', '23:30', '23:50']);
@@ -145,6 +146,48 @@
     assertEqual(merged.length, 2);
     var recA = merged.find(function (x) { return x.id === 'a'; });
     assertEqual(recA.val, 2, 'newer updatedAt wins');
+  });
+
+  // 10. Blank diet day marked complete must NOT enter formal cycle stats
+  test('summarizeDay ignores isComplete when day has zero diet logs', function () {
+    if (!Mock) return;
+    var state = Mock.createInitialDemoState();
+    state.dietCompletions.push({
+      id: 'dcomp-blank',
+      date: '2026-12-05',
+      isComplete: true,
+      createdAt: '2026-12-05T20:00:00Z',
+      updatedAt: '2026-12-05T20:00:00Z'
+    });
+    var day = Calc.summarizeDay('2026-12-05', state);
+    assertEqual(day.hasDietLogs, false);
+    assertEqual(day.isDietComplete, false, 'blank day cannot be complete');
+  });
+
+  // 11. Strict backup validation rejects XSS IDs, negative macros, and bad sleep
+  test('validateBackupPayload rejects unsafe IDs, negative nutrition, and 0-min sleep', function () {
+    var base = {
+      schemaVersion: 1,
+      profileSnapshots: [{ id: 'p1', effectiveDate: '2026-12-01', gender: 'male', age: 26, heightCm: 176, initialWeightKg: 75, activityFactor: 1.3, goalMode: 'fat_loss', updatedAt: '2026-12-01T00:00:00Z' }],
+      dietLogs: [],
+      dietCompletions: [],
+      workoutLogs: [],
+      bodyLogs: [],
+      sleepLogs: []
+    };
+    assertEqual(Calc.validateBackupPayload(base, 1).valid, true, 'clean payload valid');
+
+    var badId = JSON.parse(JSON.stringify(base));
+    badId.dietLogs.push({ id: '"><img src=x>', date: '2026-12-01', mealType: 'lunch', foodName: 'x', grams: 100, kcal: 100, proteinG: 10, carbsG: 10, fatG: 2, updatedAt: '2026-12-01T00:00:00Z' });
+    assertEqual(Calc.validateBackupPayload(badId, 1).valid, false, 'unsafe HTML id rejected');
+
+    var negMacro = JSON.parse(JSON.stringify(base));
+    negMacro.dietLogs.push({ id: 'd1', date: '2026-12-01', mealType: 'lunch', foodName: 'x', grams: 100, kcal: -50, proteinG: 10, carbsG: 10, fatG: 2, updatedAt: '2026-12-01T00:00:00Z' });
+    assertEqual(Calc.validateBackupPayload(negMacro, 1).valid, false, 'negative kcal rejected');
+
+    var badSleep = JSON.parse(JSON.stringify(base));
+    badSleep.sleepLogs.push({ id: 's1', date: '2026-12-01', bedTime: '23:00', wakeTime: '23:00', isMain: true, quality: 4, updatedAt: '2026-12-01T00:00:00Z' });
+    assertEqual(Calc.validateBackupPayload(badSleep, 1).valid, false, 'zero-duration sleep rejected');
   });
 
   var passed = results.filter(function (r) { return r.pass; }).length;

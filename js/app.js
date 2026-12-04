@@ -124,9 +124,15 @@
 
   function toggleDietComplete(dateStr) {
     var existing = appState.dietCompletions.find(function (c) { return c.date === dateStr; });
+    var willComplete = !(existing && existing.isComplete);
+    var hasMeals = appState.dietLogs.some(function (x) { return x.date === dateStr; });
+    if (willComplete && !hasMeals) {
+      showToast('当日尚无饮食记录，请先记录至少一项饮食后再标记完成');
+      return;
+    }
     var ts = nowIso();
     if (existing) {
-      existing.isComplete = !existing.isComplete;
+      existing.isComplete = willComplete;
       existing.updatedAt = ts;
     } else {
       appState.dietCompletions.push({
@@ -139,8 +145,7 @@
     }
     saveState();
     render();
-    var nowComp = appState.dietCompletions.find(function (c) { return c.date === dateStr; }).isComplete;
-    showToast(nowComp ? '已标记当日饮食完成，将计入正式周报' : '已取消完成标记，恢复为暂估状态');
+    showToast(willComplete ? '已标记当日饮食完成，将计入正式周报' : '已取消完成标记，恢复为暂估状态');
   }
 
   // =========================================================================
@@ -278,11 +283,11 @@
             return '<div class="item-row">' +
               '<div class="item-main">' +
                 '<div class="item-title">' + escapeHtml(item.foodName) + '</div>' +
-                '<div class="item-meta num">' + item.grams + 'g · 蛋白 ' + item.proteinG + 'g · 碳水 ' + item.carbsG + 'g · 脂肪 ' + item.fatG + 'g</div>' +
+                '<div class="item-meta num">' + escapeHtml(item.grams) + 'g · 蛋白 ' + escapeHtml(item.proteinG) + 'g · 碳水 ' + escapeHtml(item.carbsG) + 'g · 脂肪 ' + escapeHtml(item.fatG) + 'g</div>' +
               '</div>' +
               '<div class="item-right">' +
-                '<span class="num" style="font-weight:600">' + item.kcal + '</span>' +
-                '<button type="button" class="icon-del" data-del-diet="' + item.id + '" title="删除">✕</button>' +
+                '<span class="num" style="font-weight:600">' + escapeHtml(item.kcal) + '</span>' +
+                '<button type="button" class="icon-del" data-del-diet="' + escapeHtml(item.id) + '" title="删除">✕</button>' +
               '</div>' +
             '</div>';
           }).join('') + '</div>';
@@ -410,9 +415,9 @@
         });
         listEl.innerHTML = filtered.map(function (f) {
           var isSel = selectedFood && f.id === selectedFood.id;
-          return '<button type="button" class="food-pick-item ' + (isSel ? 'selected' : '') + '" data-fid="' + f.id + '">' +
+          return '<button type="button" class="food-pick-item ' + (isSel ? 'selected' : '') + '" data-fid="' + escapeHtml(f.id) + '">' +
             '<span>' + escapeHtml(f.name) + ' <small style="color:var(--text-muted)">(' + escapeHtml(f.category || '自定义') + ')</small></span>' +
-            '<span class="num" style="font-size:12px;color:var(--text-secondary)">' + f.kcalPer100g + ' kcal/100g</span>' +
+            '<span class="num" style="font-size:12px;color:var(--text-secondary)">' + escapeHtml(f.kcalPer100g) + ' kcal/100g</span>' +
           '</button>';
         }).join('') || '<div class="empty-state">未找到匹配食物，可切换到“新建自定义食物”</div>';
 
@@ -458,15 +463,23 @@
       root.querySelector('#btnCreateCustomFood').addEventListener('click', function () {
         var name = root.querySelector('#cfName').value.trim();
         if (!name) return showToast('请输入食物名称');
+        var kcal = Number(root.querySelector('#cfKcal').value);
+        var pro = Number(root.querySelector('#cfPro').value);
+        var carb = Number(root.querySelector('#cfCarb').value);
+        var fat = Number(root.querySelector('#cfFat').value);
+        if (!Number.isFinite(kcal) || !Number.isFinite(pro) || !Number.isFinite(carb) || !Number.isFinite(fat) ||
+            kcal < 0 || pro < 0 || carb < 0 || fat < 0) {
+          return showToast('热量与三大营养素必须为非负数字');
+        }
         var ts = nowIso();
         var newFood = {
           id: uuid(),
           name: name,
           category: '自定义',
-          kcalPer100g: Number(root.querySelector('#cfKcal').value) || 0,
-          proteinPer100g: Number(root.querySelector('#cfPro').value) || 0,
-          carbsPer100g: Number(root.querySelector('#cfCarb').value) || 0,
-          fatPer100g: Number(root.querySelector('#cfFat').value) || 0,
+          kcalPer100g: kcal,
+          proteinPer100g: pro,
+          carbsPer100g: carb,
+          fatPer100g: fat,
           unitName: '份',
           unitGrams: 100,
           createdAt: ts,
@@ -543,8 +556,8 @@
               '<div class="item-meta num">' + detail + '</div>' +
             '</div>' +
             '<div class="item-right">' +
-              '<div class="num" style="font-weight:700;color:var(--accent-teal)">' + kcal + '<div style="font-size:10px;color:var(--text-muted);font-weight:400">净 kcal</div></div>' +
-              '<button type="button" class="icon-del" data-del-workout="' + w.id + '" title="删除">✕</button>' +
+              '<div class="num" style="font-weight:700;color:var(--accent-teal)">' + escapeHtml(kcal) + '<div style="font-size:10px;color:var(--text-muted);font-weight:400">净 kcal</div></div>' +
+              '<button type="button" class="icon-del" data-del-workout="' + escapeHtml(w.id) + '" title="删除">✕</button>' +
             '</div>' +
           '</div>';
         }).join('') + '</div>';
@@ -828,10 +841,10 @@
             if (b.thighCm) circ.push('腿 ' + b.thighCm);
             return '<div class="item-row">' +
               '<div class="item-main">' +
-                '<div class="item-title num">' + b.date + ' · <strong>' + (b.weightKg != null ? b.weightKg + ' kg' : '—') + '</strong>' + (b.bodyFatPct != null ? ' <span class="badge badge-muted">体脂 ' + b.bodyFatPct + '%</span>' : '') + '</div>' +
-                (circ.length ? '<div class="item-meta num">' + circ.join(' · ') + ' cm</div>' : '') +
+                '<div class="item-title num">' + escapeHtml(b.date) + ' · <strong>' + (b.weightKg != null ? escapeHtml(b.weightKg) + ' kg' : '—') + '</strong>' + (b.bodyFatPct != null ? ' <span class="badge badge-muted">体脂 ' + escapeHtml(b.bodyFatPct) + '%</span>' : '') + '</div>' +
+                (circ.length ? '<div class="item-meta num">' + escapeHtml(circ.join(' · ')) + ' cm</div>' : '') +
               '</div>' +
-              '<button type="button" class="icon-del" data-del-body="' + b.id + '">✕</button>' +
+              '<button type="button" class="icon-del" data-del-body="' + escapeHtml(b.id) + '">✕</button>' +
             '</div>';
           }).join('') +
         '</div>' +
@@ -864,12 +877,12 @@
               var dur = Calc.calculateSleepDurationMin(s.bedTime, s.wakeTime);
               return '<div class="item-row">' +
                 '<div class="item-main">' +
-                  '<div class="item-title num">' + s.bedTime + ' → ' + s.wakeTime + ' · ' + formatDuration(dur) +
+                  '<div class="item-title num">' + escapeHtml(s.bedTime) + ' → ' + escapeHtml(s.wakeTime) + ' · ' + formatDuration(dur) +
                     ' <span class="badge ' + (s.isMain ? 'badge-indigo' : 'badge-muted') + '">' + (s.isMain ? '主睡眠' : '小睡') + '</span>' +
                   '</div>' +
-                  '<div class="item-meta">质量 ' + s.quality + '/5 分' + (s.tags && s.tags.length ? ' · ' + s.tags.join('、') : '') + '</div>' +
+                  '<div class="item-meta">质量 ' + escapeHtml(s.quality) + '/5 分' + (s.tags && s.tags.length ? ' · ' + escapeHtml(s.tags.join('、')) : '') + '</div>' +
                 '</div>' +
-                '<button type="button" class="icon-del" data-del-sleep="' + s.id + '">✕</button>' +
+                '<button type="button" class="icon-del" data-del-sleep="' + escapeHtml(s.id) + '">✕</button>' +
               '</div>';
             }).join('') + '</div>') +
       '</section>';
@@ -978,6 +991,12 @@
           '<span class="card-subtitle">划分方式：' + (appState.cycleSettings.mode === 'natural_week' ? '自然周（周一~周日）' : '自定义每7天') + '</span>' +
           '<button type="button" class="btn btn-secondary btn-sm" id="btnToggleCycleMode">切换划分方式</button>' +
         '</div>' +
+        (appState.cycleSettings.mode === 'custom_7d'
+          ? '<div class="row-between" style="margin-top:8px">' +
+              '<label class="card-subtitle" for="customCycleStartInput">自定义周期起始日</label>' +
+              '<input class="input num" id="customCycleStartInput" type="date" style="width:auto;padding:5px 8px;font-size:12px" value="' + escapeHtml(appState.cycleSettings.customStartDate || appState.todayDate) + '" />' +
+            '</div>'
+          : '') +
         (!cur.isInProgress ? '<div class="alert-box alert-teal" style="margin-top:10px">本 7 天周期已结束，建议顺手点击下方“导出 JSON 备份”保存数据。</div>' : '') +
       '</section>' +
 
@@ -1379,14 +1398,18 @@
         var bed = document.getElementById('inBedTime').value;
         var wake = document.getElementById('inWakeTime').value;
         var dur = Calc.calculateSleepDurationMin(bed, wake);
-        if (!dur) return showToast('无效睡眠时间，请检查入睡与起床时间');
+        if (!dur) return showToast('无效睡眠时间：入睡与起床时间不能相同且需小于 24 小时');
+        var isMain = document.getElementById('inSleepMain').value === 'main';
+        if (isMain && appState.sleepLogs.some(function (s) { return s.date === ui.activeDate && s.isMain; })) {
+          return showToast('当日已有主睡眠记录，如需补充请选择“午休 / 小睡”或先删除原主睡眠');
+        }
         var ts = nowIso();
         appState.sleepLogs.push({
           id: uuid(),
           date: ui.activeDate,
           bedTime: bed,
           wakeTime: wake,
-          isMain: document.getElementById('inSleepMain').value === 'main',
+          isMain: isMain,
           quality: Number(document.getElementById('inSleepQuality').value) || 4,
           tags: selectedSleepTags.slice(),
           createdAt: ts,
@@ -1422,6 +1445,17 @@
         saveState();
         render();
         showToast('已切换为：' + (appState.cycleSettings.mode === 'natural_week' ? '自然周（周一~周日）' : '自定义每 7 天'));
+      });
+    }
+
+    var customStartInput = document.getElementById('customCycleStartInput');
+    if (customStartInput) {
+      customStartInput.addEventListener('change', function () {
+        if (!customStartInput.value) return;
+        appState.cycleSettings.customStartDate = customStartInput.value;
+        saveState();
+        render();
+        showToast('已更新自定义周期起始日：' + customStartInput.value);
       });
     }
 

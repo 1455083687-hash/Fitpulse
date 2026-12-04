@@ -249,15 +249,16 @@
 
   /**
    * Sleep duration in minutes (supports cross-midnight).
-   * Returns null if invalid (<= 0 or > 1440).
+   * Returns null if invalid (missing, identical bed/wake time = 0, or >= 24h).
    */
   function calculateSleepDurationMin(bedTime, wakeTime) {
     var b = parseTimeToMin(bedTime);
     var w = parseTimeToMin(wakeTime);
     if (b === null || w === null) return null;
+    if (b === w) return null;
     var diff = w - b;
-    if (diff <= 0) diff += 1440;
-    if (diff <= 0 || diff > 1440) return null;
+    if (diff < 0) diff += 1440;
+    if (diff <= 0 || diff >= 1440) return null;
     return diff;
   }
 
@@ -333,8 +334,8 @@
 
     var targets = calculateDailyTargets(profile, effectiveWeightKg, netExerciseKcal);
     var completionRec = state.dietCompletions.find(function (c) { return c.date === dateStr; });
-    var isDietComplete = Boolean(completionRec && completionRec.isComplete);
     var hasDietLogs = dayMeals.length > 0;
+    var isDietComplete = Boolean(completionRec && completionRec.isComplete && hasDietLogs);
     var netBalanceKcal = round0(intakeKcal - targets.tdee);
     var proteinMet = isDietComplete && proteinG >= targets.proteinG * 0.9;
 
@@ -472,16 +473,28 @@
     };
   }
 
+  function isNonNegNumber(v) {
+    return typeof v === 'number' && Number.isFinite(v) && v >= 0;
+  }
+
+  function isValidDateStr(s) {
+    return typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s);
+  }
+
+  function isSafeId(s) {
+    return typeof s === 'string' && s.length > 0 && s.length <= 128 && !/[<>"'`]/.test(s);
+  }
+
   /**
-   * Validate JSON backup payload structure (schemaVersion, required tables, id & updatedAt).
+   * Validate JSON backup payload structure and field types strictly.
    */
   function validateBackupPayload(payload, currentSchemaVersion) {
     var curVer = currentSchemaVersion || 1;
-    if (!payload || typeof payload !== 'object') {
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
       return { valid: false, error: '文件格式无效：不是合法的 JSON 对象。' };
     }
-    if (typeof payload.schemaVersion !== 'number') {
-      return { valid: false, error: '缺少 schemaVersion 字段。' };
+    if (typeof payload.schemaVersion !== 'number' || !Number.isInteger(payload.schemaVersion) || payload.schemaVersion < 1) {
+      return { valid: false, error: '缺少或非法的 schemaVersion 字段。' };
     }
     if (payload.schemaVersion > curVer) {
       return { valid: false, error: '备份版本（v' + payload.schemaVersion + '）高于当前应用版本（v' + curVer + '），请先升级应用。' };
@@ -494,11 +507,87 @@
       }
       for (var j = 0; j < payload[tbl].length; j++) {
         var rec = payload[tbl][j];
-        if (!rec || typeof rec.id !== 'string' || !rec.id || typeof rec.updatedAt !== 'string' || !rec.updatedAt) {
-          return { valid: false, error: '数据表 ' + tbl + ' 存在缺少 id 或 updatedAt 的记录。' };
+        if (!rec || typeof rec !== 'object' || !isSafeId(rec.id) || typeof rec.updatedAt !== 'string' || !rec.updatedAt) {
+          return { valid: false, error: '数据表 ' + tbl + ' 存在缺少或非法 id / updatedAt 的记录。' };
         }
       }
     }
+
+    // Strict per-table field validation
+    var validMeals = { breakfast: true, lunch: true, dinner: true, snack: true };
+    var validGoals = { fat_loss: true, muscle_gain: true, maintain: true };
+
+    for (var p = 0; p < payload.profileSnapshots.length; p++) {
+      var pr = payload.profileSnapshots[p];
+      if (!isValidDateStr(pr.effectiveDate) || !validGoals[pr.goalMode] ||
+          !isNonNegNumber(pr.heightCm) || !isNonNegNumber(pr.age) ||
+          !isNonNegNumber(pr.initialWeightKg) || !isNonNegNumber(pr.activityFactor)) {
+        return { valid: false, error: 'profileSnapshots 存在非法字段或数值。' };
+      }
+    }
+
+    for (var d = 0; d < payload.dietLogs.length; d++) {
+      var dl = payload.dietLogs[d];
+      if (!isValidDateStr(dl.date) || !validMeals[dl.mealType] || typeof dl.foodName !== 'string' ||
+          !isNonNegNumber(dl.grams) || !isNonNegNumber(dl.kcal) ||
+          !isNonNegNumber(dl.proteinG) || !isNonNegNumber(dl.carbsG) || !isNonNegNumber(dl.fatG)) {
+        return { valid: false, error: 'dietLogs 存在非法日期、餐次或负数营养值。' };
+      }
+    }
+
+    for (var c = 0; c < payload.dietCompletions.length; c++) {
+      var dc = payload.dietCompletions[c];
+      if (!isValidDateStr(dc.date) || typeof dc.isComplete !== 'boolean') {
+        return { valid: false, error: 'dietCompletions 存在非法日期或状态值。' };
+      }
+    }
+
+    for (var w = 0; w < payload.workoutLogs.length; w++) {
+      var wl = payload.workoutLogs[w];
+      if (!isValidDateStr(wl.date) || (wl.type !== 'strength' && wl.type !== 'cardio') || typeof wl.name !== 'string') {
+        return { valid: false, error: 'workoutLogs 存在非法训练类型或日期。' };
+      }
+      if (wl.manualNetKcal !== undefined && !isNonNegNumber(wl.manualNetKcal)) {
+        return { valid: false, error: 'workoutLogs 存在非法手动消耗值。' };
+      }
+    }
+
+    for (var b = 0; b < payload.bodyLogs.length; b++) {
+      var bl = payload.bodyLogs[b];
+      if (!isValidDateStr(bl.date)) {
+        return { valid: false, error: 'bodyLogs 存在非法日期。' };
+      }
+      var bodyNumFields = ['weightKg', 'bodyFatPct', 'waistCm', 'chestCm', 'hipCm', 'armCm', 'thighCm'];
+      for (var bf = 0; bf < bodyNumFields.length; bf++) {
+        var val = bl[bodyNumFields[bf]];
+        if (val !== undefined && val !== null && !isNonNegNumber(val)) {
+          return { valid: false, error: 'bodyLogs 存在非法身体指标数值。' };
+        }
+      }
+    }
+
+    for (var s = 0; s < payload.sleepLogs.length; s++) {
+      var sl = payload.sleepLogs[s];
+      if (!isValidDateStr(sl.date) || calculateSleepDurationMin(sl.bedTime, sl.wakeTime) === null ||
+          typeof sl.isMain !== 'boolean' || !isNonNegNumber(sl.quality) || sl.quality < 1 || sl.quality > 5) {
+        return { valid: false, error: 'sleepLogs 存在非法睡眠时间或评分。' };
+      }
+    }
+
+    if (payload.customFoods !== undefined) {
+      if (!Array.isArray(payload.customFoods)) {
+        return { valid: false, error: 'customFoods 必须为数组。' };
+      }
+      for (var cf = 0; cf < payload.customFoods.length; cf++) {
+        var f = payload.customFoods[cf];
+        if (!f || !isSafeId(f.id) || typeof f.name !== 'string' ||
+            !isNonNegNumber(f.kcalPer100g) || !isNonNegNumber(f.proteinPer100g) ||
+            !isNonNegNumber(f.carbsPer100g) || !isNonNegNumber(f.fatPer100g)) {
+          return { valid: false, error: 'customFoods 存在非法字段或负数营养值。' };
+        }
+      }
+    }
+
     return {
       valid: true,
       counts: {
