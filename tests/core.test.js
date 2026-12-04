@@ -467,6 +467,50 @@
     assertEqual(lastWo.sets[0].weightKg, 85);
   });
 
+  // 23. Explicit sleep dates duration & overlap + body fat estimator & weekly circumferences
+  test('explicit sleep dates compute duration/overlap accurately, and body-fat estimator & weekly circumference cadence work', function () {
+    // Cross-midnight explicit dates: 2026-12-03 23:30 -> 2026-12-04 07:05 = 455 min
+    assertEqual(Calc.calculateSleepDurationMin('23:30', '07:05', '2026-12-03', '2026-12-04'), 455);
+    // Same-day late sleep: 2026-12-04 01:15 -> 2026-12-04 08:45 = 450 min
+    assertEqual(Calc.calculateSleepDurationMin('01:15', '08:45', '2026-12-04', '2026-12-04'), 450);
+    // Reversed dates (wake before bed) rejected
+    assertEqual(Calc.calculateSleepDurationMin('07:05', '23:30', '2026-12-04', '2026-12-03'), null);
+    // >= 24h rejected
+    assertEqual(Calc.calculateSleepDurationMin('22:00', '23:00', '2026-12-02', '2026-12-03'), null);
+
+    // Cross-date overlap detection
+    var existingSleeps = [
+      { id: 's1', date: '2026-12-04', bedDate: '2026-12-03', wakeDate: '2026-12-04', bedTime: '23:30', wakeTime: '07:00' }
+    ];
+    assertEqual(Calc.hasSleepOverlap('06:30', '08:00', existingSleeps, null, '2026-12-04', '2026-12-04'), true, 'overlapping morning sleep detected');
+    assertEqual(Calc.hasSleepOverlap('13:00', '13:45', existingSleeps, null, '2026-12-04', '2026-12-04'), false, 'afternoon nap does not overlap');
+
+    // Body fat estimation (with waist vs BMI-only)
+    var bfWithWaist = Calc.estimateBodyFatRange({ gender: 'male', age: 26, heightCm: 176, weightKg: 74, waistCm: 80 });
+    assertEqual(Boolean(bfWithWaist && bfWithWaist.usedWaist), true, 'used waist RFM hybrid');
+    assertEqual(bfWithWaist.lowPct < bfWithWaist.midPct && bfWithWaist.midPct < bfWithWaist.highPct, true, 'valid BF interval');
+    assertEqual(bfWithWaist.midPct > 12 && bfWithWaist.midPct < 22, true, 'realistic male BF%: ' + bfWithWaist.midPct);
+
+    var bfNoWaist = Calc.estimateBodyFatRange({ gender: 'female', age: 27, heightCm: 164, weightKg: 54 });
+    assertEqual(Boolean(bfNoWaist && !bfNoWaist.usedWaist), true, 'fallback to BMI-age-sex when no waist');
+    assertEqual(bfNoWaist.midPct > 18 && bfNoWaist.midPct < 29, true, 'realistic female BF%: ' + bfNoWaist.midPct);
+
+    // Weekly circumference cadence
+    var circRecent = Calc.getWeeklyCircumferenceStatus('2026-12-04', [
+      { date: '2026-12-01', weightKg: 74.5, waistCm: 81.5, updatedAt: '2026-12-01T08:00:00Z' },
+      { date: '2026-12-03', weightKg: 74.2, updatedAt: '2026-12-03T08:00:00Z' }
+    ]);
+    assertEqual(circRecent.daysSince, 3);
+    assertEqual(circRecent.isDue, false);
+    assertEqual(circRecent.lastWaistCm, 81.5);
+
+    var circDue = Calc.getWeeklyCircumferenceStatus('2026-12-10', [
+      { date: '2026-12-01', weightKg: 74.5, waistCm: 81.5, updatedAt: '2026-12-01T08:00:00Z' }
+    ]);
+    assertEqual(circDue.daysSince, 9);
+    assertEqual(circDue.isDue, true);
+  });
+
   function renderResults() {
     var passed = results.filter(function (r) { return r.pass; }).length;
     var failed = results.length - passed;

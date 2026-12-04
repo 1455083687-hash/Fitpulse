@@ -11,6 +11,18 @@
   <link rel="icon" href="./icons/icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
   <link rel="manifest" href="./manifest.webmanifest" />
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem('fitpulse-theme');
+        if (t === 'light' || t === 'dark') {
+          document.documentElement.setAttribute('data-theme', t);
+          var m = document.querySelector('meta[name="theme-color"]');
+          if (m) m.setAttribute('content', t === 'light' ? '#f6faf8' : '#0b0e14');
+        }
+      } catch (_) {}
+    })();
+  </script>
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
@@ -21,14 +33,17 @@
         <span class="brand-title">FitPulse</span>
         <span class="demo-pill" id="pwaBadge">离线 PWA</span>
       </div>
-      <div class="date-nav" id="dateNavBar" aria-label="业务日期切换">
-        <button type="button" id="btnPrevDate" title="前一天" aria-label="前一天">‹</button>
-        <label class="date-picker-wrap" title="点击选择任意日期">
-          <span class="date-label num" id="activeDateLabel">--/--</span>
-          <input type="date" id="dateJumpInput" class="date-jump-input" aria-label="跳转日期" />
-        </label>
-        <button type="button" id="btnNextDate" title="后一天" aria-label="后一天">›</button>
-        <button type="button" class="date-today-btn" id="btnBackToday" style="display:none" title="回到今日">回今日</button>
+      <div class="top-actions">
+        <div class="date-nav" id="dateNavBar" aria-label="业务日期切换">
+          <button type="button" id="btnPrevDate" title="前一天" aria-label="前一天">‹</button>
+          <label class="date-picker-wrap" title="点击选择任意日期">
+            <span class="date-label num" id="activeDateLabel">--/--</span>
+            <input type="date" id="dateJumpInput" class="date-jump-input" aria-label="跳转日期" />
+          </label>
+          <button type="button" id="btnNextDate" title="后一天" aria-label="后一天">›</button>
+          <button type="button" class="date-today-btn" id="btnBackToday" style="display:none" title="回到今日">回今日</button>
+        </div>
+        <button type="button" class="theme-toggle-btn" id="btnThemeToggle" title="切换浅色/深色模式" aria-label="切换浅色或深色模式">☀</button>
       </div>
     </header>
 

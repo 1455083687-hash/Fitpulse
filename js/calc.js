@@ -291,30 +291,69 @@
   }
 
   /**
-   * Convert a valid sleep (bedTime, wakeTime) to a continuous minute interval [startMin, endMin]
-   * relative to 00:00 of the wake-up date (cross-midnight starts at negative minutes).
+   * Convert a valid sleep (bedTime, wakeTime, optional bedDate, wakeDate) to a minute interval
+   * [start, end]. When bedDate & wakeDate are given, minutes are anchored to 2000-01-01 00:00
+   * so intervals across arbitrary dates can be compared directly. When dates are omitted,
+   * minutes are relative to 00:00 of the wake-up date (legacy mode).
    */
-  function getSleepIntervalRange(bedTime, wakeTime) {
+  function getSleepIntervalRange(bedTime, wakeTime, bedDate, wakeDate) {
     var b = parseTimeToMin(bedTime);
     var w = parseTimeToMin(wakeTime);
-    if (b === null || w === null || b === w) return null;
-    if (b < w) {
-      return { start: b, end: w };
+    if (b === null || w === null) return null;
+
+    if (bedDate && wakeDate && isValidDateStr(bedDate) && isValidDateStr(wakeDate)) {
+      var anchorStart = diffDays('2000-01-01', bedDate) * 1440 + b;
+      var anchorEnd = diffDays('2000-01-01', wakeDate) * 1440 + w;
+      var span = anchorEnd - anchorStart;
+      if (span <= 0 || span >= 1440) return null;
+      return { start: anchorStart, end: anchorEnd, anchored: true };
     }
-    return { start: b - 1440, end: w };
+
+    if (b === w) return null;
+    if (b < w) {
+      return { start: b, end: w, anchored: false };
+    }
+    return { start: b - 1440, end: w, anchored: false };
   }
 
   /**
-   * Check whether a candidate sleep interval overlaps any existing sleep on the same wake-up date.
+   * Infer explicit { bedDate, wakeDate } for a sleep record (handling legacy records without bedDate).
    */
-  function hasSleepOverlap(bedTime, wakeTime, existingSleeps, excludeId) {
-    var cand = getSleepIntervalRange(bedTime, wakeTime);
+  function resolveSleepDates(rec) {
+    var wakeD = (rec && isValidDateStr(rec.wakeDate)) ? rec.wakeDate : (rec && isValidDateStr(rec.date) ? rec.date : null);
+    if (!wakeD) return null;
+    if (rec && isValidDateStr(rec.bedDate)) {
+      return { bedDate: rec.bedDate, wakeDate: wakeD };
+    }
+    var b = parseTimeToMin(rec.bedTime);
+    var w = parseTimeToMin(rec.wakeTime);
+    var bedD = (b !== null && w !== null && b > w) ? addDays(wakeD, -1) : wakeD;
+    return { bedDate: bedD, wakeDate: wakeD };
+  }
+
+  /**
+   * Check whether a candidate sleep interval overlaps any existing sleep.
+   * Supports both 4-arg Legacy (bedTime, wakeTime, existingSleeps, excludeId)
+   * and 6-arg Explicit Date (bedTime, wakeTime, existingSleeps, excludeId, bedDate, wakeDate).
+   */
+  function hasSleepOverlap(bedTime, wakeTime, existingSleeps, excludeId, bedDate, wakeDate) {
+    var useExplicit = Boolean(bedDate && wakeDate && isValidDateStr(bedDate) && isValidDateStr(wakeDate));
+    var cand = useExplicit
+      ? getSleepIntervalRange(bedTime, wakeTime, bedDate, wakeDate)
+      : getSleepIntervalRange(bedTime, wakeTime);
     if (!cand) return false;
     var list = existingSleeps || [];
     for (var i = 0; i < list.length; i++) {
       var rec = list[i];
       if (excludeId && rec.id === excludeId) continue;
-      var range = getSleepIntervalRange(rec.bedTime, rec.wakeTime);
+      var range;
+      if (useExplicit) {
+        var resolved = resolveSleepDates(rec);
+        if (!resolved) continue;
+        range = getSleepIntervalRange(rec.bedTime, rec.wakeTime, resolved.bedDate, resolved.wakeDate);
+      } else {
+        range = getSleepIntervalRange(rec.bedTime, rec.wakeTime);
+      }
       if (!range) continue;
       if (cand.start < range.end && range.start < cand.end) {
         return true;
@@ -365,11 +404,11 @@
   }
 
   /**
-   * Sleep duration in minutes (supports cross-midnight).
-   * Returns null if invalid (missing, identical bed/wake time = 0, or >= 24h).
+   * Sleep duration in minutes (supports explicit bedDate/wakeDate or legacy cross-midnight).
+   * Returns null if invalid (missing, wake <= bed, or >= 24h).
    */
-  function calculateSleepDurationMin(bedTime, wakeTime) {
-    var range = getSleepIntervalRange(bedTime, wakeTime);
+  function calculateSleepDurationMin(bedTime, wakeTime, bedDate, wakeDate) {
+    var range = getSleepIntervalRange(bedTime, wakeTime, bedDate, wakeDate);
     if (!range) return null;
     var diff = range.end - range.start;
     if (diff <= 0 || diff >= 1440) return null;
@@ -467,9 +506,10 @@
     var totalSleepMin = 0;
     var mainSleep = null;
     for (var k = 0; k < daySleeps.length; k++) {
-      var dur = calculateSleepDurationMin(daySleeps[k].bedTime, daySleeps[k].wakeTime);
+      var sItem = daySleeps[k];
+      var dur = calculateSleepDurationMin(sItem.bedTime, sItem.wakeTime, sItem.bedDate, sItem.wakeDate);
       if (dur) totalSleepMin += dur;
-      if (daySleeps[k].isMain) mainSleep = daySleeps[k];
+      if (sItem.isMain) mainSleep = sItem;
     }
 
     var dayBody = pickLatestForDate(state.bodyLogs, 'date', dateStr);
@@ -753,7 +793,13 @@
 
     for (var s = 0; s < payload.sleepLogs.length; s++) {
       var sl = payload.sleepLogs[s];
-      if (!isValidDateStr(sl.date) || calculateSleepDurationMin(sl.bedTime, sl.wakeTime) === null ||
+      if (sl.bedDate !== undefined && sl.bedDate !== null && !isValidDateStr(sl.bedDate)) {
+        return { valid: false, error: 'sleepLogs 存在非法入睡日期。' };
+      }
+      if (sl.wakeDate !== undefined && sl.wakeDate !== null && !isValidDateStr(sl.wakeDate)) {
+        return { valid: false, error: 'sleepLogs 存在非法起床日期。' };
+      }
+      if (!isValidDateStr(sl.date) || calculateSleepDurationMin(sl.bedTime, sl.wakeTime, sl.bedDate, sl.wakeDate) === null ||
           typeof sl.isMain !== 'boolean' || !isNonNegNumber(sl.quality) || sl.quality < 1 || sl.quality > 5) {
         return { valid: false, error: 'sleepLogs 存在非法睡眠时间或评分。' };
       }
@@ -960,6 +1006,122 @@
   }
 
   /**
+   * Estimate body fat percentage reference range without precision instruments.
+   * Combines Woolcott & Bergman (2018) Relative Fat Mass (RFM, height & waist) when waistCm
+   * is available with Deurenberg (1991) BMI-Age-Sex formula.
+   */
+  function estimateBodyFatRange(params) {
+    if (!params) return null;
+    var hCm = Number(params.heightCm);
+    var wKg = Number(params.weightKg);
+    var age = Number(params.age);
+    var isMale = params.gender !== 'female';
+    var waistCm = params.waistCm != null ? Number(params.waistCm) : NaN;
+
+    if (!Number.isFinite(hCm) || hCm < 100 || hCm > 240) return null;
+    if (!Number.isFinite(wKg) || wKg < 25 || wKg > 250) return null;
+    if (!Number.isFinite(age) || age < 12 || age > 100) return null;
+
+    var hM = hCm / 100;
+    var bmi = wKg / (hM * hM);
+    var deurenberg = 1.2 * bmi + 0.23 * age - (isMale ? 10.8 : 0) - 5.4;
+
+    var hasWaist = Number.isFinite(waistCm) && waistCm >= 45 && waistCm <= 180;
+    var mid, spread, methodLabel;
+    if (hasWaist) {
+      var rfm = (isMale ? 64 : 76) - 20 * (hCm / waistCm);
+      mid = 0.65 * rfm + 0.35 * deurenberg;
+      spread = 1.5;
+      methodLabel = '结合身高、体重、年龄与腰围（RFM+BMI）估算';
+    } else {
+      mid = deurenberg;
+      spread = 2.0;
+      methodLabel = '基于 BMI 与年龄性别估算（补充每周围度中的腰围可更贴合健身人群）';
+    }
+
+    var minBound = isMale ? 4.5 : 10.0;
+    mid = Math.max(minBound + spread, Math.min(52.0, mid));
+    var low = round1(mid - spread);
+    var high = round1(mid + spread);
+    var midRounded = round1(mid);
+
+    var levelLabel;
+    if (isMale) {
+      levelLabel = midRounded < 10 ? '极低/备赛期'
+        : midRounded <= 14.9 ? '精瘦紧致'
+        : midRounded <= 20.9 ? '标准匀称'
+        : midRounded <= 24.9 ? '轻度偏高'
+        : '偏高（建议减脂）';
+    } else {
+      levelLabel = midRounded < 17 ? '极低'
+        : midRounded <= 22.9 ? '紧致健美'
+        : midRounded <= 28.9 ? '标准匀称'
+        : midRounded <= 33.9 ? '轻度偏高'
+        : '偏高（建议减脂）';
+    }
+
+    return {
+      lowPct: low,
+      highPct: high,
+      midPct: midRounded,
+      bmi: round1(bmi),
+      usedWaist: hasWaist,
+      levelLabel: levelLabel,
+      methodLabel: methodLabel
+    };
+  }
+
+  /**
+   * Evaluate weekly circumference tracking status relative to activeDate.
+   */
+  function getWeeklyCircumferenceStatus(activeDate, bodyLogs) {
+    var circKeys = ['waistCm', 'chestCm', 'hipCm', 'leftArmCm', 'rightArmCm', 'leftThighCm', 'rightThighCm', 'armCm', 'thighCm'];
+    function hasAnyCirc(rec) {
+      if (!rec) return false;
+      for (var i = 0; i < circKeys.length; i++) {
+        var v = rec[circKeys[i]];
+        if (typeof v === 'number' && Number.isFinite(v) && v > 0) return true;
+      }
+      return false;
+    }
+
+    var list = (bodyLogs || []).filter(function (b) {
+      return b && b.date <= activeDate && hasAnyCirc(b);
+    });
+    if (list.length === 0) {
+      return {
+        hasToday: false,
+        lastDate: null,
+        daysSince: null,
+        nextSuggestedDate: activeDate,
+        lastWaistCm: null,
+        isDue: true
+      };
+    }
+    list.sort(function (a, b) {
+      if (a.date !== b.date) return a.date < b.date ? 1 : -1;
+      return (a.updatedAt || '') < (b.updatedAt || '') ? 1 : -1;
+    });
+    var latest = list[0];
+    var daysSince = diffDays(latest.date, activeDate);
+    var lastWaist = null;
+    for (var j = 0; j < list.length; j++) {
+      if (typeof list[j].waistCm === 'number' && list[j].waistCm > 0) {
+        lastWaist = list[j].waistCm;
+        break;
+      }
+    }
+    return {
+      hasToday: latest.date === activeDate,
+      lastDate: latest.date,
+      daysSince: daysSince,
+      nextSuggestedDate: addDays(latest.date, 7),
+      lastWaistCm: lastWaist,
+      isDue: daysSince >= 7
+    };
+  }
+
+  /**
    * Compute full physical viewport height (px) for iOS standalone PWA when
    * black-translucent + viewport-fit=cover shifts the layout viewport upward
    * and leaves a bottom gap (typically equal to safe-area-inset-top, ~20-100px)
@@ -1020,6 +1182,9 @@
     suggestMealTypeByHour: suggestMealTypeByHour,
     scaleDietRecord: scaleDietRecord,
     getRecentFoodIds: getRecentFoodIds,
-    getLastStrengthWorkout: getLastStrengthWorkout
+    getLastStrengthWorkout: getLastStrengthWorkout,
+    resolveSleepDates: resolveSleepDates,
+    estimateBodyFatRange: estimateBodyFatRange,
+    getWeeklyCircumferenceStatus: getWeeklyCircumferenceStatus
   };
 });

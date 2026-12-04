@@ -313,7 +313,7 @@
         '<div class="hero-grid">' +
           '<div class="ring-wrap">' +
             '<svg viewBox="0 0 126 126" aria-hidden="true">' +
-              '<circle cx="63" cy="63" r="' + radius + '" fill="none" stroke="rgba(148,163,184,0.14)" stroke-width="10" />' +
+              '<circle cx="63" cy="63" r="' + radius + '" fill="none" stroke="var(--track-bg)" stroke-width="10" />' +
               '<circle cx="63" cy="63" r="' + radius + '" fill="none" stroke="' + ringColor + '" stroke-width="10" stroke-linecap="round" stroke-dasharray="' + circum.toFixed(1) + '" stroke-dashoffset="' + dashOffset.toFixed(1) + '" />' +
             '</svg>' +
             '<div class="ring-center">' +
@@ -325,7 +325,7 @@
             '<div class="stat-row"><span class="label">每日热量目标</span><span class="val num">' + t.targetKcal + ' kcal</span></div>' +
             '<div class="stat-row"><span class="label">' + (remainKcal >= 0 ? '还可摄入' : '已超出目标') + '</span><span class="val num" style="color:' + (remainKcal >= 0 ? 'var(--accent-teal)' : 'var(--accent-rose)') + '">' + Math.abs(remainKcal) + ' kcal</span></div>' +
             '<div class="stat-row"><span class="label">当日 TDEE 总消耗</span><span class="val num">' + t.tdee + ' kcal</span></div>' +
-            '<div class="stat-row"><span class="label">基代 + 日常 + 运动</span><span class="val num" style="color:var(--text-secondary)">' + t.bmr + ' + ' + t.neatKcal + ' + ' + summary.netExerciseKcal + '</span></div>' +
+            '<div class="stat-row"><span class="label" style="white-space:nowrap">基代+日常+运动</span><span class="val num" style="color:var(--text-secondary);font-size:12px;white-space:nowrap">' + t.bmr + ' + ' + t.neatKcal + ' + ' + summary.netExerciseKcal + '</span></div>' +
           '</div>' +
         '</div>' +
         '<div class="complete-bar">' +
@@ -1528,24 +1528,53 @@
     var existingBody = appState.bodyLogs.find(function (b) { return b.date === ui.activeDate; }) || {};
     var daySleeps = appState.sleepLogs.filter(function (s) { return s.date === ui.activeDate; });
     var recentBodies = appState.bodyLogs.slice().sort(function (a, b) { return a.date < b.date ? 1 : -1; }).slice(0, 8);
+    var curProfile = Calc.getEffectiveProfile(ui.activeDate, appState.profileSnapshots);
+    var effW = Calc.getEffectiveWeight(ui.activeDate, appState.bodyLogs, curProfile.initialWeightKg);
+    var circStatus = Calc.getWeeklyCircumferenceStatus(ui.activeDate, appState.bodyLogs);
+    var circOpenAttr = (circStatus.hasToday || circStatus.isDue) ? ' open' : '';
+    var circBadgeHtml = circStatus.hasToday
+      ? '<span class="badge badge-teal">今日已记录</span>'
+      : circStatus.lastDate === null
+        ? '<span class="badge badge-amber">建议每周 1 次 · 可首次测量</span>'
+        : circStatus.isDue
+          ? '<span class="badge badge-amber">距上次 ' + circStatus.daysSince + ' 天 · 建议本周测量</span>'
+          : '<span class="badge badge-muted">每周 1 次即可 · 距上次 ' + circStatus.daysSince + ' 天</span>';
+
+    var defaultBedDate = Calc.addDays(ui.activeDate, -1);
 
     var bodyPane = '' +
       '<section class="card">' +
         '<div class="card-header">' +
-          '<h2 class="card-title">身体数据录入（' + formatShortDate(ui.activeDate) + '）</h2>' +
-          '<span class="card-subtitle">围度按需选填</span>' +
+          '<div>' +
+            '<h2 class="card-title">每日体重与体脂（' + formatShortDate(ui.activeDate) + '）</h2>' +
+            '<div class="card-subtitle">日常只需记体重，体脂可参考下方无仪器区间估值</div>' +
+          '</div>' +
         '</div>' +
         '<div class="form-grid">' +
-          '<div class="form-field"><label>体重 (kg，25~250)</label><input class="input num" id="inWeight" type="number" step="0.1" min="25" max="250" value="' + (existingBody.weightKg != null ? escapeHtml(existingBody.weightKg) : '') + '" placeholder="如 75.2" /></div>' +
-          '<div class="form-field"><label>体脂率 (%)</label><input class="input num" id="inBodyFat" type="number" step="0.1" min="3" max="60" value="' + (existingBody.bodyFatPct != null ? escapeHtml(existingBody.bodyFatPct) : '') + '" placeholder="如 18.8" /></div>' +
-          '<div class="form-field"><label>腰围 (cm)</label><input class="input num" id="inWaist" type="number" step="0.1" min="1" max="250" value="' + (existingBody.waistCm != null ? escapeHtml(existingBody.waistCm) : '') + '" placeholder="选填" /></div>' +
-          '<div class="form-field"><label>胸围 (cm)</label><input class="input num" id="inChest" type="number" step="0.1" min="1" max="250" value="' + (existingBody.chestCm != null ? escapeHtml(existingBody.chestCm) : '') + '" placeholder="选填" /></div>' +
-          '<div class="form-field"><label>臀围 (cm)</label><input class="input num" id="inHip" type="number" step="0.1" min="1" max="250" value="' + (existingBody.hipCm != null ? escapeHtml(existingBody.hipCm) : '') + '" placeholder="选填" /></div>' +
-          '<div class="form-field"><label>左臂围 (cm)</label><input class="input num" id="inLeftArm" type="number" step="0.1" min="1" max="250" value="' + (existingBody.leftArmCm != null ? escapeHtml(existingBody.leftArmCm) : (existingBody.armCm != null ? escapeHtml(existingBody.armCm) : '')) + '" placeholder="选填" /></div>' +
-          '<div class="form-field"><label>右臂围 (cm)</label><input class="input num" id="inRightArm" type="number" step="0.1" min="1" max="250" value="' + (existingBody.rightArmCm != null ? escapeHtml(existingBody.rightArmCm) : (existingBody.armCm != null ? escapeHtml(existingBody.armCm) : '')) + '" placeholder="选填" /></div>' +
-          '<div class="form-field"><label>左大腿围 (cm)</label><input class="input num" id="inLeftThigh" type="number" step="0.1" min="1" max="250" value="' + (existingBody.leftThighCm != null ? escapeHtml(existingBody.leftThighCm) : (existingBody.thighCm != null ? escapeHtml(existingBody.thighCm) : '')) + '" placeholder="选填" /></div>' +
-          '<div class="form-field full"><label>右大腿围 (cm)</label><input class="input num" id="inRightThigh" type="number" step="0.1" min="1" max="250" value="' + (existingBody.rightThighCm != null ? escapeHtml(existingBody.rightThighCm) : (existingBody.thighCm != null ? escapeHtml(existingBody.thighCm) : '')) + '" placeholder="选填" /></div>' +
+          '<div class="form-field"><label>今日体重 (kg，25~250)</label><input class="input num" id="inWeight" type="number" step="0.1" min="25" max="250" value="' + (existingBody.weightKg != null ? escapeHtml(existingBody.weightKg) : '') + '" placeholder="上次 ' + escapeHtml(effW) + ' kg" /></div>' +
+          '<div class="form-field"><label>体脂率 (% ，选填)</label><input class="input num" id="inBodyFat" type="number" step="0.1" min="3" max="60" value="' + (existingBody.bodyFatPct != null ? escapeHtml(existingBody.bodyFatPct) : '') + '" placeholder="手填或点下方估算" /></div>' +
         '</div>' +
+        '<div class="bf-est-box" id="bfEstimateBox"></div>' +
+        '<details class="weekly-circ-box"' + circOpenAttr + '>' +
+          '<summary>' +
+            '<span>身体围度（腰/胸/臀/臂/腿）</span>' +
+            circBadgeHtml +
+          '</summary>' +
+          '<div class="weekly-circ-inner">' +
+            '<div class="card-subtitle" style="margin-bottom:8px">' +
+              (circStatus.lastDate ? '上次测量：' + escapeHtml(circStatus.lastDate) + ' · 下次建议：' + escapeHtml(circStatus.nextSuggestedDate) + '（填写腰围还能显著提升体脂估值准确度）' : '围度变化较慢，建议每周固定一天早晨空腹测量一次即可。') +
+            '</div>' +
+            '<div class="form-grid">' +
+              '<div class="form-field"><label>腰围 (cm)</label><input class="input num" id="inWaist" type="number" step="0.1" min="1" max="250" value="' + (existingBody.waistCm != null ? escapeHtml(existingBody.waistCm) : '') + '" placeholder="' + (circStatus.lastWaistCm ? '上次 ' + escapeHtml(circStatus.lastWaistCm) : '选填') + '" /></div>' +
+              '<div class="form-field"><label>胸围 (cm)</label><input class="input num" id="inChest" type="number" step="0.1" min="1" max="250" value="' + (existingBody.chestCm != null ? escapeHtml(existingBody.chestCm) : '') + '" placeholder="选填" /></div>' +
+              '<div class="form-field"><label>臀围 (cm)</label><input class="input num" id="inHip" type="number" step="0.1" min="1" max="250" value="' + (existingBody.hipCm != null ? escapeHtml(existingBody.hipCm) : '') + '" placeholder="选填" /></div>' +
+              '<div class="form-field"><label>左臂围 (cm)</label><input class="input num" id="inLeftArm" type="number" step="0.1" min="1" max="250" value="' + (existingBody.leftArmCm != null ? escapeHtml(existingBody.leftArmCm) : (existingBody.armCm != null ? escapeHtml(existingBody.armCm) : '')) + '" placeholder="选填" /></div>' +
+              '<div class="form-field"><label>右臂围 (cm)</label><input class="input num" id="inRightArm" type="number" step="0.1" min="1" max="250" value="' + (existingBody.rightArmCm != null ? escapeHtml(existingBody.rightArmCm) : (existingBody.armCm != null ? escapeHtml(existingBody.armCm) : '')) + '" placeholder="选填" /></div>' +
+              '<div class="form-field"><label>左大腿围 (cm)</label><input class="input num" id="inLeftThigh" type="number" step="0.1" min="1" max="250" value="' + (existingBody.leftThighCm != null ? escapeHtml(existingBody.leftThighCm) : (existingBody.thighCm != null ? escapeHtml(existingBody.thighCm) : '')) + '" placeholder="选填" /></div>' +
+              '<div class="form-field full"><label>右大腿围 (cm)</label><input class="input num" id="inRightThigh" type="number" step="0.1" min="1" max="250" value="' + (existingBody.rightThighCm != null ? escapeHtml(existingBody.rightThighCm) : (existingBody.thighCm != null ? escapeHtml(existingBody.thighCm) : '')) + '" placeholder="选填" /></div>' +
+            '</div>' +
+          '</div>' +
+        '</details>' +
         '<button type="button" class="btn btn-primary btn-block" style="margin-top:12px" id="btnSaveBody">保存当日身体数据</button>' +
       '</section>' +
       '<section class="card">' +
@@ -1574,15 +1603,21 @@
     var sleepPane = '' +
       '<section class="card">' +
         '<div class="card-header">' +
-          '<h2 class="card-title">睡眠作息录入</h2>' +
-          '<span class="badge badge-indigo">跨午夜归属起床日</span>' +
+          '<div>' +
+            '<h2 class="card-title">睡眠作息录入</h2>' +
+            '<div class="card-subtitle">选择真实入睡与起床日期，系统自动精确计算跨日时长</div>' +
+          '</div>' +
+          '<span class="badge badge-indigo">归属起床日</span>' +
         '</div>' +
         '<div class="form-grid">' +
+          '<div class="form-field"><label>入睡日期</label><input class="input num" id="inBedDate" type="date" value="' + escapeHtml(defaultBedDate) + '" /></div>' +
           '<div class="form-field"><label>入睡时间</label><input class="input num" id="inBedTime" type="time" value="23:30" /></div>' +
-          '<div class="form-field"><label>起床时间（归属 ' + formatShortDate(ui.activeDate) + '）</label><input class="input num" id="inWakeTime" type="time" value="07:05" /></div>' +
+          '<div class="form-field"><label>起床日期（归属日）</label><input class="input num" id="inWakeDate" type="date" value="' + escapeHtml(ui.activeDate) + '" /></div>' +
+          '<div class="form-field"><label>起床时间</label><input class="input num" id="inWakeTime" type="time" value="07:05" /></div>' +
           '<div class="form-field"><label>睡眠类型</label><select class="input" id="inSleepMain"><option value="main">主睡眠（计入规律度）</option><option value="nap">午休 / 小睡</option></select></div>' +
           '<div class="form-field"><label>睡眠质量（1~5分）</label><select class="input" id="inSleepQuality"><option value="5">5 分 · 极佳</option><option value="4" selected>4 分 · 良好</option><option value="3">3 分 · 一般</option><option value="2">2 分 · 较差</option><option value="1">1 分 · 很差</option></select></div>' +
         '</div>' +
+        '<div id="sleepDurationPreview" style="margin-top:10px"></div>' +
         '<div class="form-field" style="margin-top:10px"><label>状态标签（可多选）</label>' +
           '<div class="chip-row" id="sleepTagChips">' +
             SLEEP_TAGS.map(function (tg) { return '<button type="button" class="chip" data-stag="' + tg + '">' + tg + '</button>'; }).join('') +
@@ -1595,10 +1630,14 @@
         (daySleeps.length === 0
           ? '<div class="empty-state">当日暂无睡眠记录</div>'
           : '<div class="item-list">' + daySleeps.map(function (s) {
-              var dur = Calc.calculateSleepDurationMin(s.bedTime, s.wakeTime);
+              var resolved = Calc.resolveSleepDates(s) || { bedDate: s.date, wakeDate: s.date };
+              var dur = Calc.calculateSleepDurationMin(s.bedTime, s.wakeTime, resolved.bedDate, resolved.wakeDate);
+              var dateSpanText = resolved.bedDate !== resolved.wakeDate
+                ? resolved.bedDate.slice(5) + ' ' + s.bedTime + ' → ' + resolved.wakeDate.slice(5) + ' ' + s.wakeTime
+                : resolved.wakeDate.slice(5) + ' ' + s.bedTime + ' → ' + s.wakeTime;
               return '<div class="item-row">' +
                 '<div class="item-main">' +
-                  '<div class="item-title num">' + escapeHtml(s.bedTime) + ' → ' + escapeHtml(s.wakeTime) + ' · ' + formatDuration(dur) +
+                  '<div class="item-title num">' + escapeHtml(dateSpanText) + ' · ' + formatDuration(dur) +
                     ' <span class="badge ' + (s.isMain ? 'badge-indigo' : 'badge-muted') + '">' + (s.isMain ? '主睡眠' : '小睡') + '</span>' +
                   '</div>' +
                   '<div class="item-meta">质量 ' + escapeHtml(s.quality) + '/5 分' + (s.tags && s.tags.length ? ' · ' + escapeHtml(s.tags.join('、')) : '') + '</div>' +
@@ -1717,16 +1756,16 @@
     var circles = pts.map(function (p) {
       var cx = xPos(p.idx).toFixed(1);
       var cy = yPos(p.val).toFixed(1);
-      return '<circle cx="' + cx + '" cy="' + cy + '" r="4" fill="#2dd4bf" stroke="#0b0e14" stroke-width="2" />' +
-        '<text x="' + cx + '" y="' + (Number(cy) - 8) + '" fill="#cbd5e1" font-size="10" text-anchor="middle">' + p.val + '</text>';
+      return '<circle cx="' + cx + '" cy="' + cy + '" r="4" fill="var(--accent-teal)" stroke="var(--bg-card)" stroke-width="2" />' +
+        '<text x="' + cx + '" y="' + (Number(cy) - 8) + '" fill="var(--text-primary)" font-size="10" font-weight="600" text-anchor="middle">' + p.val + '</text>';
     }).join('');
 
     var labels = dailySummaries.map(function (d, idx) {
-      return '<text x="' + xPos(idx).toFixed(1) + '" y="' + (h - 2) + '" fill="#64748b" font-size="9" text-anchor="middle">' + d.date.slice(8) + '日</text>';
+      return '<text x="' + xPos(idx).toFixed(1) + '" y="' + (h - 2) + '" fill="var(--text-muted)" font-size="9" text-anchor="middle">' + d.date.slice(8) + '日</text>';
     }).join('');
 
     return '<svg class="chart-svg" viewBox="0 0 ' + w + ' ' + h + '" role="img" aria-label="7天体重趋势图">' +
-      '<polyline fill="none" stroke="#2dd4bf" stroke-width="2.2" points="' + poly + '" />' +
+      '<polyline fill="none" stroke="var(--accent-teal)" stroke-width="2.2" points="' + poly + '" />' +
       circles + labels +
     '</svg>';
   }
@@ -2069,9 +2108,12 @@
 
   function openEditSleepSheet(sleepRec) {
     var curTags = Array.isArray(sleepRec.tags) ? sleepRec.tags.slice() : [];
+    var resolved = Calc.resolveSleepDates(sleepRec) || { bedDate: sleepRec.date, wakeDate: sleepRec.date };
     var html = '' +
       '<div class="form-grid">' +
+        '<div class="form-field"><label>入睡日期</label><input class="input num" id="esBedDate" type="date" value="' + escapeHtml(resolved.bedDate) + '" /></div>' +
         '<div class="form-field"><label>入睡时间</label><input class="input num" id="esBed" type="time" value="' + escapeHtml(sleepRec.bedTime) + '" /></div>' +
+        '<div class="form-field"><label>起床日期（归属日）</label><input class="input num" id="esWakeDate" type="date" value="' + escapeHtml(resolved.wakeDate) + '" /></div>' +
         '<div class="form-field"><label>起床时间</label><input class="input num" id="esWake" type="time" value="' + escapeHtml(sleepRec.wakeTime) + '" /></div>' +
         '<div class="form-field"><label>睡眠类型</label><select class="input" id="esMain"><option value="main"' + (sleepRec.isMain ? ' selected' : '') + '>主睡眠</option><option value="nap"' + (!sleepRec.isMain ? ' selected' : '') + '>午休 / 小睡</option></select></div>' +
         '<div class="form-field"><label>睡眠质量（1~5分）</label><select class="input" id="esQuality">' +
@@ -2080,6 +2122,7 @@
           }).join('') +
         '</select></div>' +
       '</div>' +
+      '<div id="esDurPreview"></div>' +
       '<div class="form-field"><label>状态标签</label>' +
         '<div class="chip-row" id="esTagChips">' +
           SLEEP_TAGS.map(function (tg) {
@@ -2090,6 +2133,27 @@
       '<button type="button" class="btn btn-primary btn-block" id="btnSaveSleepEdit">保存睡眠修改</button>';
 
     openSheet('编辑睡眠记录', html, function (root) {
+      var esBedD = root.querySelector('#esBedDate');
+      var esBedT = root.querySelector('#esBed');
+      var esWakeD = root.querySelector('#esWakeDate');
+      var esWakeT = root.querySelector('#esWake');
+      var esPrev = root.querySelector('#esDurPreview');
+
+      function updateEsPreview() {
+        var d = Calc.calculateSleepDurationMin(esBedT.value, esWakeT.value, esBedD.value, esWakeD.value);
+        if (!d) {
+          esPrev.innerHTML = '<div class="alert-box alert-rose">时间段无效：起床日期时间须晚于入睡，且总时长小于 24 小时</div>';
+        } else {
+          esPrev.innerHTML = '<div class="alert-box alert-teal num">睡眠时长：<strong>' + formatDuration(d) + '</strong> · 归属起床日 ' + escapeHtml(esWakeD.value) + '</div>';
+        }
+      }
+
+      [esBedD, esBedT, esWakeD, esWakeT].forEach(function (el) {
+        el.addEventListener('input', updateEsPreview);
+        el.addEventListener('change', updateEsPreview);
+      });
+      updateEsPreview();
+
       root.querySelectorAll('#esTagChips button').forEach(function (chip) {
         chip.addEventListener('click', function () {
           chip.classList.toggle('active');
@@ -2101,19 +2165,24 @@
       });
 
       root.querySelector('#btnSaveSleepEdit').addEventListener('click', function () {
-        var bed = root.querySelector('#esBed').value;
-        var wake = root.querySelector('#esWake').value;
-        var dur = Calc.calculateSleepDurationMin(bed, wake);
-        if (!dur) return showToast('无效睡眠时间：入睡与起床时间不能相同且需小于 24 小时');
+        var bedDate = esBedD.value;
+        var wakeDate = esWakeD.value;
+        var bed = esBedT.value;
+        var wake = esWakeT.value;
+        var dur = Calc.calculateSleepDurationMin(bed, wake, bedDate, wakeDate);
+        if (!dur) return showToast('无效睡眠时间：起床须晚于入睡且总时长小于 24 小时');
         var isMain = root.querySelector('#esMain').value === 'main';
-        var daySleeps = appState.sleepLogs.filter(function (s) { return s.date === sleepRec.date; });
-        if (isMain && daySleeps.some(function (s) { return s.isMain && s.id !== sleepRec.id; })) {
-          return showToast('当日已有另一条主睡眠记录，请选择“午休 / 小睡”');
+        var targetDaySleeps = appState.sleepLogs.filter(function (s) { return s.date === wakeDate; });
+        if (isMain && targetDaySleeps.some(function (s) { return s.isMain && s.id !== sleepRec.id; })) {
+          return showToast(wakeDate + ' 已有另一条主睡眠记录，请选择“午休 / 小睡”');
         }
-        if (Calc.hasSleepOverlap(bed, wake, daySleeps, sleepRec.id)) {
-          return showToast('该时间段与当日已有睡眠记录重叠，请调整时间');
+        if (Calc.hasSleepOverlap(bed, wake, appState.sleepLogs, sleepRec.id, bedDate, wakeDate)) {
+          return showToast('该时间段与已有睡眠记录重叠，请调整日期或时间');
         }
         var updated = Object.assign({}, sleepRec, {
+          date: wakeDate,
+          bedDate: bedDate,
+          wakeDate: wakeDate,
           bedTime: bed,
           wakeTime: wake,
           isMain: isMain,
@@ -2276,6 +2345,52 @@
       });
     });
 
+    var bfBox = document.getElementById('bfEstimateBox');
+    if (bfBox) {
+      var wInput = document.getElementById('inWeight');
+      var bfInput = document.getElementById('inBodyFat');
+      var waistInput = document.getElementById('inWaist');
+      var profForEst = Calc.getEffectiveProfile(ui.activeDate, appState.profileSnapshots);
+      var effWForEst = Calc.getEffectiveWeight(ui.activeDate, appState.bodyLogs, profForEst.initialWeightKg);
+      var circStatForEst = Calc.getWeeklyCircumferenceStatus(ui.activeDate, appState.bodyLogs);
+
+      function refreshBfEstimate() {
+        var curW = (wInput && wInput.value.trim() !== '') ? Number(wInput.value) : effWForEst;
+        var curWaist = (waistInput && waistInput.value.trim() !== '')
+          ? Number(waistInput.value)
+          : circStatForEst.lastWaistCm;
+        var est = Calc.estimateBodyFatRange({
+          gender: profForEst.gender,
+          age: profForEst.age,
+          heightCm: profForEst.heightCm,
+          weightKg: curW,
+          waistCm: curWaist
+        });
+        if (!est) {
+          bfBox.innerHTML = '<span class="card-subtitle">输入合法体重后可自动估算体脂率参考区间</span>';
+          return;
+        }
+        bfBox.innerHTML = '' +
+          '<div style="flex:1;min-width:0">' +
+            '<div style="font-size:12.5px;font-weight:600;color:var(--text-primary)" class="num">参考体脂区间：<strong>' + est.lowPct + '% ~ ' + est.highPct + '%</strong> <span class="badge badge-teal">' + escapeHtml(est.levelLabel) + '</span></div>' +
+            '<div class="card-subtitle" style="font-size:11px;margin-top:2px">' + escapeHtml(est.methodLabel) + ' · BMI ' + est.bmi + '</div>' +
+          '</div>' +
+          '<button type="button" class="btn btn-secondary btn-sm num" style="flex-shrink:0;white-space:nowrap" id="btnApplyBfEst">填入 ' + est.midPct + '%</button>';
+
+        var applyBtn = document.getElementById('btnApplyBfEst');
+        if (applyBtn && bfInput) {
+          applyBtn.addEventListener('click', function () {
+            bfInput.value = String(est.midPct);
+            showToast('已填入参考体脂中位值：' + est.midPct + '%');
+          });
+        }
+      }
+
+      if (wInput) wInput.addEventListener('input', refreshBfEstimate);
+      if (waistInput) waistInput.addEventListener('input', refreshBfEstimate);
+      refreshBfEstimate();
+    }
+
     var saveBodyBtn = document.getElementById('btnSaveBody');
     if (saveBodyBtn) {
       saveBodyBtn.addEventListener('click', function () {
@@ -2346,25 +2461,71 @@
       });
     });
 
+    var sleepPreviewEl = document.getElementById('sleepDurationPreview');
+    if (sleepPreviewEl) {
+      var bDateEl = document.getElementById('inBedDate');
+      var bTimeEl = document.getElementById('inBedTime');
+      var wDateEl = document.getElementById('inWakeDate');
+      var wTimeEl = document.getElementById('inWakeTime');
+      var sMainEl = document.getElementById('inSleepMain');
+
+      function refreshSleepPreview() {
+        var dur = Calc.calculateSleepDurationMin(bTimeEl.value, wTimeEl.value, bDateEl.value, wDateEl.value);
+        if (!dur) {
+          sleepPreviewEl.innerHTML = '<div class="alert-box alert-rose">时间段无效：起床日期时间须晚于入睡日期时间，且单段时长小于 24 小时</div>';
+        } else {
+          sleepPreviewEl.innerHTML = '<div class="alert-box alert-teal num">预计睡眠时长：<strong>' + formatDuration(dur) + '</strong> · 归属起床日 <strong>' + escapeHtml(wDateEl.value) + '</strong></div>';
+        }
+      }
+
+      if (sMainEl) {
+        sMainEl.addEventListener('change', function () {
+          if (sMainEl.value === 'nap') {
+            bDateEl.value = ui.activeDate;
+            wDateEl.value = ui.activeDate;
+            bTimeEl.value = '13:00';
+            wTimeEl.value = '13:45';
+          } else {
+            bDateEl.value = Calc.addDays(ui.activeDate, -1);
+            wDateEl.value = ui.activeDate;
+            bTimeEl.value = '23:30';
+            wTimeEl.value = '07:05';
+          }
+          refreshSleepPreview();
+        });
+      }
+
+      [bDateEl, bTimeEl, wDateEl, wTimeEl].forEach(function (el) {
+        if (!el) return;
+        el.addEventListener('input', refreshSleepPreview);
+        el.addEventListener('change', refreshSleepPreview);
+      });
+      refreshSleepPreview();
+    }
+
     var saveSleepBtn = document.getElementById('btnSaveSleep');
     if (saveSleepBtn) {
       saveSleepBtn.addEventListener('click', function () {
+        var bedDate = document.getElementById('inBedDate').value;
+        var wakeDate = document.getElementById('inWakeDate').value;
         var bed = document.getElementById('inBedTime').value;
         var wake = document.getElementById('inWakeTime').value;
-        var dur = Calc.calculateSleepDurationMin(bed, wake);
-        if (!dur) return showToast('无效睡眠时间：入睡与起床时间不能相同且需小于 24 小时');
+        var dur = Calc.calculateSleepDurationMin(bed, wake, bedDate, wakeDate);
+        if (!dur) return showToast('无效睡眠时间：起床须晚于入睡且总时长小于 24 小时');
         var isMain = document.getElementById('inSleepMain').value === 'main';
-        var daySleeps = appState.sleepLogs.filter(function (s) { return s.date === ui.activeDate; });
-        if (isMain && daySleeps.some(function (s) { return s.isMain; })) {
-          return showToast('当日已有主睡眠记录，如需补充请选择“午休 / 小睡”或先删除原主睡眠');
+        var targetSleeps = appState.sleepLogs.filter(function (s) { return s.date === wakeDate; });
+        if (isMain && targetSleeps.some(function (s) { return s.isMain; })) {
+          return showToast(wakeDate + ' 已有主睡眠记录，如需补充请选择“午休 / 小睡”或先编辑/删除原主睡眠');
         }
-        if (Calc.hasSleepOverlap(bed, wake, daySleeps, null)) {
-          return showToast('该时间段与当日已有睡眠记录重叠，请调整时间');
+        if (Calc.hasSleepOverlap(bed, wake, appState.sleepLogs, null, bedDate, wakeDate)) {
+          return showToast('该时间段与已有睡眠记录重叠，请核对入睡/起床日期与时间');
         }
         var ts = nowIso();
         var rec = {
           id: uuid(),
-          date: ui.activeDate,
+          date: wakeDate,
+          bedDate: bedDate,
+          wakeDate: wakeDate,
           bedTime: bed,
           wakeTime: wake,
           isMain: isMain,
@@ -2374,8 +2535,11 @@
           updatedAt: ts
         };
         DB.putRecord(dbConn, 'sleepLogs', rec)
-          .then(reloadFromDB)
-          .then(function () { showToast('已记录睡眠（' + formatDuration(dur) + '）'); });
+          .then(function () {
+            ui.activeDate = wakeDate;
+            return reloadFromDB();
+          })
+          .then(function () { showToast('已记录睡眠（' + formatDuration(dur) + '，归属 ' + wakeDate.slice(5) + '）'); });
       });
     }
 
@@ -2627,6 +2791,32 @@
     backTodayEl.addEventListener('click', function () {
       ui.activeDate = ui.todayDate;
       render();
+    });
+  }
+
+  // Light / Dark theme toggle (persisted to localStorage + theme-color meta)
+  var themeToggleBtn = document.getElementById('btnThemeToggle');
+  function getCurrentTheme() {
+    return document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
+  }
+  function applyTheme(theme, showFeedback) {
+    var next = theme === 'light' ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-theme', next);
+    try { localStorage.setItem('fitpulse-theme', next); } catch (_) {}
+    var metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) metaTheme.setAttribute('content', next === 'light' ? '#f6faf8' : '#0b0e14');
+    if (themeToggleBtn) {
+      themeToggleBtn.textContent = next === 'light' ? '☾' : '☀';
+      themeToggleBtn.title = next === 'light' ? '切换为深色护眼模式' : '切换为清新浅色模式';
+    }
+    if (showFeedback) {
+      showToast(next === 'light' ? '已切换为清新浅色模式' : '已切换为深色模式');
+    }
+  }
+  applyTheme(getCurrentTheme(), false);
+  if (themeToggleBtn) {
+    themeToggleBtn.addEventListener('click', function () {
+      applyTheme(getCurrentTheme() === 'light' ? 'dark' : 'light', true);
     });
   }
 
