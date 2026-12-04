@@ -71,7 +71,47 @@
     }, 2400);
   }
 
+  var ICONS = {
+    sun: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>',
+    moon: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>',
+    plus: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+    bolt: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>',
+    scale: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M8 9a4 4 0 0 1 8 0"/><path d="M12 9l1.5-2"/></svg>',
+    bed: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>'
+  };
+
+  function bindPillGroups(scopeEl) {
+    if (!scopeEl) return;
+    scopeEl.querySelectorAll('[data-pill-target]').forEach(function (group) {
+      var targetId = group.getAttribute('data-pill-target');
+      var hidden = scopeEl.querySelector('#' + targetId) || document.getElementById(targetId);
+      group.querySelectorAll('button[data-pval]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          group.querySelectorAll('button[data-pval]').forEach(function (b) { b.classList.remove('active'); });
+          btn.classList.add('active');
+          if (hidden) {
+            hidden.value = btn.getAttribute('data-pval');
+            hidden.dispatchEvent(new Event('change'));
+          }
+        });
+      });
+    });
+  }
+
+  function setPillValue(scopeEl, targetId, val) {
+    var root = scopeEl || document;
+    var hidden = root.querySelector('#' + targetId) || document.getElementById(targetId);
+    if (hidden) hidden.value = String(val);
+    var group = root.querySelector('[data-pill-target="' + targetId + '"]');
+    if (group) {
+      group.querySelectorAll('button[data-pval]').forEach(function (b) {
+        b.classList.toggle('active', b.getAttribute('data-pval') === String(val));
+      });
+    }
+  }
+
   function openSheet(title, htmlContent, onBind) {
+    sheet.classList.remove('closing');
     sheetTitle.textContent = title;
     sheetBody.innerHTML = htmlContent;
     if (typeof sheet.showModal === 'function') {
@@ -79,21 +119,29 @@
     } else {
       sheet.setAttribute('open', '');
     }
+    bindPillGroups(sheetBody);
     if (typeof onBind === 'function') onBind(sheetBody);
   }
 
   var pendingSwReload = false;
+  var sheetCloseTimer = null;
 
   function closeSheet() {
-    if (typeof sheet.close === 'function' && sheet.open) {
-      sheet.close();
-    } else {
-      sheet.removeAttribute('open');
-    }
-    if (pendingSwReload) {
-      pendingSwReload = false;
-      setTimeout(function () { window.location.reload(); }, 120);
-    }
+    if (!sheet.open && !sheet.hasAttribute('open')) return;
+    sheet.classList.add('closing');
+    clearTimeout(sheetCloseTimer);
+    sheetCloseTimer = setTimeout(function () {
+      sheet.classList.remove('closing');
+      if (typeof sheet.close === 'function' && sheet.open) {
+        sheet.close();
+      } else {
+        sheet.removeAttribute('open');
+      }
+      if (pendingSwReload) {
+        pendingSwReload = false;
+        setTimeout(function () { window.location.reload(); }, 100);
+      }
+    }, 150);
   }
 
   function formatShortDate(dateStr) {
@@ -171,39 +219,48 @@
       '<section class="card">' +
         '<div class="card-header">' +
           '<div>' +
-            '<h2 class="card-title">欢迎使用 FitPulse 离线记录仪</h2>' +
-            '<div class="card-subtitle">数据完全保存在本机 IndexedDB，支持离线与 JSON 备份恢复</div>' +
+            '<h2 class="card-title">欢迎使用 FitPulse</h2>' +
+            '<div class="card-subtitle">数据仅保存在本机，支持离线记录与备份恢复</div>' +
           '</div>' +
         '</div>' +
         '<div class="form-grid">' +
-          '<div class="form-field"><label>性别</label><select class="input" id="obGender"><option value="male">男</option><option value="female">女</option></select></div>' +
+          '<div class="form-field"><label>性别</label>' +
+            '<input type="hidden" id="obGender" value="male" />' +
+            '<div class="pill-group" data-pill-target="obGender">' +
+              '<button type="button" class="active" data-pval="male">男</button>' +
+              '<button type="button" data-pval="female">女</button>' +
+            '</div>' +
+          '</div>' +
           '<div class="form-field"><label>年龄</label><input class="input num" id="obAge" type="number" min="12" max="100" value="26" /></div>' +
           '<div class="form-field"><label>身高 (cm)</label><input class="input num" id="obHeight" type="number" min="100" max="240" value="175" /></div>' +
-          '<div class="form-field"><label>初始体重 (kg，必填)</label><input class="input num" id="obWeight" type="number" step="0.1" min="25" max="250" value="75.0" /></div>' +
-          '<div class="form-field full"><label>日常活动系数（仅非训练日常活动 NEAT）</label>' +
+          '<div class="form-field"><label>初始体重 (kg)</label><input class="input num" id="obWeight" type="number" step="0.1" min="25" max="250" value="75.0" /></div>' +
+          '<div class="form-field full"><label>日常活动量</label>' +
             '<select class="input" id="obActivity">' +
               Calc.ACTIVITY_LEVELS.map(function (a) {
                 return '<option value="' + a.value + '"' + (a.value === 1.3 ? ' selected' : '') + '>' + a.value + ' · ' + a.label + '（' + a.desc + '）</option>';
               }).join('') +
             '</select>' +
           '</div>' +
-          '<div class="form-field full"><label>当前阶段目标</label>' +
-            '<select class="input" id="obGoal">' +
-              '<option value="fat_loss">减脂（默认 TDEE - 400 kcal，高蛋白 2.0g/kg）</option>' +
-              '<option value="muscle_gain">增肌（默认 TDEE + 250 kcal，蛋白 1.8g/kg）</option>' +
-              '<option value="maintain">维持（收支平衡，蛋白 1.6g/kg）</option>' +
-            '</select>' +
+          '<div class="form-field full"><label>阶段目标</label>' +
+            '<input type="hidden" id="obGoal" value="fat_loss" />' +
+            '<div class="pill-group" data-pill-target="obGoal">' +
+              '<button type="button" class="active" data-pval="fat_loss">减脂 (-400)</button>' +
+              '<button type="button" data-pval="muscle_gain">增肌 (+250)</button>' +
+              '<button type="button" data-pval="maintain">维持</button>' +
+            '</div>' +
           '</div>' +
         '</div>' +
-        '<button type="button" class="btn btn-primary btn-block" style="margin-top:14px" id="btnStartFresh">创建个人档案并开始记录</button>' +
+        '<button type="button" class="btn btn-primary btn-block" style="margin-top:14px" id="btnStartFresh">开始记录</button>' +
       '</section>' +
       '<section class="card">' +
-        '<div class="card-header"><h3 class="card-title">已有备份或想先体验？</h3></div>' +
+        '<div class="card-header"><h3 class="card-title">已有备份或先体验？</h3></div>' +
         '<div class="row-gap">' +
-          '<button type="button" class="btn btn-secondary btn-sm" id="btnObImport">从 JSON 备份恢复</button>' +
-          '<button type="button" class="btn btn-secondary btn-sm" id="btnObLoadSample">载入 14 天示例数据体验</button>' +
+          '<button type="button" class="btn btn-secondary btn-sm" id="btnObImport">导入备份</button>' +
+          '<button type="button" class="btn btn-secondary btn-sm" id="btnObLoadSample">载入示例体验</button>' +
         '</div>' +
       '</section>';
+
+    bindPillGroups(mainView);
 
     document.getElementById('btnStartFresh').addEventListener('click', function () {
       var age = Number(document.getElementById('obAge').value);
@@ -303,8 +360,8 @@
       '<section class="card">' +
         '<div class="card-header">' +
           '<div>' +
-            '<h2 class="card-title">能量收支概览</h2>' +
-            '<div class="card-subtitle">当前模式：' + escapeHtml(goalInfo.label) + ' · 有效体重 <span class="num">' + escapeHtml(summary.effectiveWeightKg) + ' kg</span></div>' +
+            '<h2 class="card-title">今日热量</h2>' +
+            '<div class="card-subtitle">' + escapeHtml(goalInfo.label) + '模式 · 体重 <span class="num">' + escapeHtml(summary.effectiveWeightKg) + ' kg</span></div>' +
           '</div>' +
           '<span class="badge ' + netBadgeClass + ' num">' +
             (summary.isDietComplete ? '净 ' + netSign + summary.netBalanceKcal + ' kcal' : '暂估 ' + netSign + summary.netBalanceKcal) +
@@ -322,25 +379,25 @@
             '</div>' +
           '</div>' +
           '<div class="hero-stats">' +
-            '<div class="stat-row"><span class="label">每日热量目标</span><span class="val num">' + t.targetKcal + ' kcal</span></div>' +
-            '<div class="stat-row"><span class="label">' + (remainKcal >= 0 ? '还可摄入' : '已超出目标') + '</span><span class="val num" style="color:' + (remainKcal >= 0 ? 'var(--accent-teal)' : 'var(--accent-rose)') + '">' + Math.abs(remainKcal) + ' kcal</span></div>' +
-            '<div class="stat-row"><span class="label">当日 TDEE 总消耗</span><span class="val num">' + t.tdee + ' kcal</span></div>' +
-            '<div class="stat-row"><span class="label" style="white-space:nowrap">基代+日常+运动</span><span class="val num" style="color:var(--text-secondary);font-size:12px;white-space:nowrap">' + t.bmr + ' + ' + t.neatKcal + ' + ' + summary.netExerciseKcal + '</span></div>' +
+            '<div class="stat-row"><span class="label">热量目标</span><span class="val num">' + t.targetKcal + ' kcal</span></div>' +
+            '<div class="stat-row"><span class="label">' + (remainKcal >= 0 ? '还可摄入' : '超出目标') + '</span><span class="val num" style="color:' + (remainKcal >= 0 ? 'var(--accent-teal)' : 'var(--accent-rose)') + '">' + Math.abs(remainKcal) + ' kcal</span></div>' +
+            '<div class="stat-row"><span class="label">总消耗 TDEE</span><span class="val num">' + t.tdee + ' kcal</span></div>' +
+            '<div class="stat-row"><span class="label" style="white-space:nowrap">消耗构成</span><span class="val num" style="color:var(--text-secondary);font-size:12px;white-space:nowrap" title="基础代谢 + 日常活动 + 净运动">' + t.bmr + ' + ' + t.neatKcal + ' + ' + summary.netExerciseKcal + '</span></div>' +
           '</div>' +
         '</div>' +
         '<div class="complete-bar">' +
-          '<span class="card-subtitle">' + (summary.isDietComplete ? '今日饮食已计入正式周报' : '饮食未标记完成，当前净热量为暂估') + '</span>' +
+          '<span class="card-subtitle">' + (summary.isDietComplete ? '已锁定今日热量收支并计入周报' : '记完三餐后点右侧锁定今日收支') + '</span>' +
           '<button type="button" class="toggle-btn ' + (summary.isDietComplete ? 'active' : '') + '" id="btnToggleComplete">' +
             '<span class="toggle-dot">' + (summary.isDietComplete ? '✓' : '') + '</span>' +
-            '<span>' + (summary.isDietComplete ? '饮食已记完' : '标记已记完') + '</span>' +
+            '<span>' + (summary.isDietComplete ? '已打卡' : '记完打卡') + '</span>' +
           '</button>' +
         '</div>' +
       '</section>' +
 
       '<section class="card">' +
         '<div class="card-header">' +
-          '<h2 class="card-title">三大营养素进度</h2>' +
-          '<span class="badge ' + (summary.proteinMet ? 'badge-teal' : 'badge-muted') + '">' + (summary.proteinMet ? '蛋白已达标 (≥90%)' : '蛋白目标线 90%') + '</span>' +
+          '<h2 class="card-title">营养素进度</h2>' +
+          '<span class="badge ' + (summary.proteinMet ? 'badge-teal' : 'badge-muted') + '">' + (summary.proteinMet ? '蛋白达标' : '蛋白达标线 90%') + '</span>' +
         '</div>' +
         '<div class="macro-list">' +
           '<div class="macro-box">' +
@@ -363,29 +420,29 @@
 
       '<section class="quick-grid" aria-label="快捷记录">' +
         '<button type="button" class="quick-btn" data-quick="diet">' +
-          '<span class="quick-icon" style="background:var(--accent-teal-soft);color:var(--accent-teal)">＋</span><span>记饮食</span>' +
+          '<span class="quick-icon" style="background:var(--accent-teal-soft);color:var(--accent-teal)">' + ICONS.plus + '</span><span>记饮食</span>' +
         '</button>' +
         '<button type="button" class="quick-btn" data-quick="workout">' +
-          '<span class="quick-icon" style="background:var(--accent-amber-soft);color:var(--accent-amber)">⚡</span><span>记训练</span>' +
+          '<span class="quick-icon" style="background:var(--accent-amber-soft);color:var(--accent-amber)">' + ICONS.bolt + '</span><span>记训练</span>' +
         '</button>' +
         '<button type="button" class="quick-btn" data-quick="body">' +
-          '<span class="quick-icon" style="background:var(--accent-rose-soft);color:var(--accent-rose)">◎</span><span>记身体</span>' +
+          '<span class="quick-icon" style="background:var(--accent-rose-soft);color:var(--accent-rose)">' + ICONS.scale + '</span><span>记体重</span>' +
         '</button>' +
         '<button type="button" class="quick-btn" data-quick="sleep">' +
-          '<span class="quick-icon" style="background:var(--accent-indigo-soft);color:var(--accent-indigo)">☾</span><span>记睡眠</span>' +
+          '<span class="quick-icon" style="background:var(--accent-indigo-soft);color:var(--accent-indigo)">' + ICONS.bed + '</span><span>记睡眠</span>' +
         '</button>' +
       '</section>' +
 
       '<section class="mini-grid">' +
         '<div class="mini-card">' +
-          '<div class="mini-label">今日训练（净消耗）</div>' +
+          '<div class="mini-label">今日训练</div>' +
           '<div class="mini-big num">' + summary.netExerciseKcal + ' <span style="font-size:12px;font-weight:500;color:var(--text-secondary)">kcal</span></div>' +
-          '<div class="mini-sub num">力量总容量 ' + summary.strengthVolumeKg + ' kg · ' + summary.workoutCount + ' 项</div>' +
+          '<div class="mini-sub num">容量 ' + summary.strengthVolumeKg + ' kg · ' + summary.workoutCount + ' 项</div>' +
         '</div>' +
         '<div class="mini-card">' +
-          '<div class="mini-label">昨晚睡眠（归属今日）</div>' +
+          '<div class="mini-label">今日睡眠</div>' +
           '<div class="mini-big num" style="color:var(--accent-indigo)">' + formatDuration(summary.totalSleepMin) + '</div>' +
-          '<div class="mini-sub">' + (summary.mainSleep ? escapeHtml(summary.mainSleep.bedTime) + ' → ' + escapeHtml(summary.mainSleep.wakeTime) + ' · ' + escapeHtml(summary.mainSleep.quality) + '/5分' : '尚未记录睡眠') + '</div>' +
+          '<div class="mini-sub">' + (summary.mainSleep ? escapeHtml(summary.mainSleep.bedTime) + ' → ' + escapeHtml(summary.mainSleep.wakeTime) + ' · ' + escapeHtml(summary.mainSleep.quality) + '分' : '尚未记录') + '</div>' +
         '</div>' +
       '</section>';
   }
@@ -397,32 +454,32 @@
     var summary = Calc.summarizeDay(ui.activeDate, appState);
     var dayMeals = appState.dietLogs.filter(function (x) { return x.date === ui.activeDate; });
     var mealTypes = ['breakfast', 'lunch', 'dinner', 'snack'];
+    var allFoods = getAllFoods();
 
     var sectionsHtml = mealTypes.map(function (mt) {
       var list = dayMeals.filter(function (x) { return x.mealType === mt; });
       var mealKcal = list.reduce(function (acc, item) { return acc + item.kcal; }, 0);
       var rowsHtml = list.length === 0
-        ? '<div class="empty-state">暂无' + MEAL_LABELS[mt] + '记录</div>'
+        ? '<div class="empty-state">点右上角「+ 添加」记录' + MEAL_LABELS[mt] + '</div>'
         : '<div class="item-list">' + list.map(function (item) {
-            return '<div class="item-row">' +
+            return '<div class="item-row item-row-tap" data-edit-diet="' + escapeHtml(item.id) + '" role="button" tabindex="0">' +
               '<div class="item-main">' +
                 '<div class="item-title">' + escapeHtml(item.foodName) + '</div>' +
-                '<div class="item-meta num">' + escapeHtml(item.grams) + 'g · 蛋白 ' + escapeHtml(item.proteinG) + 'g · 碳水 ' + escapeHtml(item.carbsG) + 'g · 脂肪 ' + escapeHtml(item.fatG) + 'g</div>' +
+                '<div class="item-meta num">' + escapeHtml(item.grams) + 'g · 蛋 ' + escapeHtml(item.proteinG) + ' · 碳 ' + escapeHtml(item.carbsG) + ' · 脂 ' + escapeHtml(item.fatG) + '</div>' +
               '</div>' +
               '<div class="item-right">' +
-                '<span class="num" style="font-weight:600">' + escapeHtml(item.kcal) + '</span>' +
-                '<button type="button" class="icon-del" data-edit-diet="' + escapeHtml(item.id) + '" title="编辑">✎</button>' +
-                '<button type="button" class="icon-del" data-del-diet="' + escapeHtml(item.id) + '" title="删除">✕</button>' +
+                '<span class="num" style="font-weight:600">' + escapeHtml(item.kcal) + ' <small style="font-weight:400;color:var(--text-muted)">kcal</small></span>' +
+                '<span class="row-chevron" aria-hidden="true">›</span>' +
               '</div>' +
             '</div>';
           }).join('') + '</div>';
 
       return '<section class="card">' +
         '<div class="card-header">' +
-          '<div><h3 class="card-title">' + MEAL_LABELS[mt] + ' <span class="card-subtitle num">(' + mealKcal + ' kcal)</span></h3></div>' +
+          '<div><h3 class="card-title">' + MEAL_LABELS[mt] + ' <span class="card-subtitle num">' + mealKcal + ' kcal</span></h3></div>' +
           '<div class="row-gap">' +
-            (list.length > 0 ? '<button type="button" class="btn btn-secondary btn-sm" data-save-combo="' + mt + '">存为套餐</button>' : '') +
-            '<button type="button" class="btn btn-secondary btn-sm" data-copy-yesterday="' + mt + '">复制昨日</button>' +
+            (list.length > 0 ? '<button type="button" class="btn btn-secondary btn-sm" data-save-combo="' + mt + '">存套餐</button>' : '') +
+            '<button type="button" class="btn btn-secondary btn-sm" data-copy-yesterday="' + mt + '">同昨日</button>' +
             '<button type="button" class="btn btn-primary btn-sm" data-add-food="' + mt + '">+ 添加</button>' +
           '</div>' +
         '</div>' +
@@ -431,27 +488,41 @@
     }).join('');
 
     var allCombos = getAllCombos();
+    var comboCardsHtml = allCombos.map(function (c) {
+      var m = /^([^（(]+)[（(]([^）)]+)[）)]$/.exec(c.name);
+      var shortTitle = m ? m[1] : c.name;
+      var subText = m ? m[2] : ((c.items || []).length + ' 项搭配');
+      var totalComboKcal = (c.items || []).reduce(function (sum, ci) {
+        if (typeof ci.kcal === 'number') return sum + ci.kcal;
+        var fd = allFoods.find(function (x) { return x.id === ci.foodId; });
+        return fd ? sum + Math.round(fd.kcalPer100g * (ci.grams / 100)) : sum;
+      }, 0);
+      return '<button type="button" class="combo-card" data-apply-combo="' + escapeHtml(c.id) + '">' +
+        '<div>' +
+          '<div class="combo-card-title">' + escapeHtml(shortTitle) + '</div>' +
+          '<div class="combo-card-sub">' + escapeHtml(subText) + '</div>' +
+        '</div>' +
+        '<div class="combo-card-foot num"><span>' + escapeHtml(MEAL_LABELS[c.mealType] || '套餐') + '</span><span>+' + totalComboKcal + ' kcal</span></div>' +
+      '</button>';
+    }).join('');
+
     return '' +
       '<section class="card">' +
         '<div class="row-between">' +
           '<div>' +
-            '<div class="card-subtitle">当日已摄入 / 目标</div>' +
+            '<div class="card-subtitle">已摄入 / 目标</div>' +
             '<div style="font-size:18px;font-weight:700" class="num">' + summary.intakeKcal + ' <span style="font-size:12px;color:var(--text-secondary)">/ ' + summary.targets.targetKcal + ' kcal</span></div>' +
           '</div>' +
           '<button type="button" class="toggle-btn ' + (summary.isDietComplete ? 'active' : '') + '" id="btnToggleComplete">' +
             '<span class="toggle-dot">' + (summary.isDietComplete ? '✓' : '') + '</span>' +
-            '<span>' + (summary.isDietComplete ? '今日已记完' : '标记已记完') + '</span>' +
+            '<span>' + (summary.isDietComplete ? '已打卡' : '记完打卡') + '</span>' +
           '</button>' +
         '</div>' +
-        '<div class="row-between" style="margin-top:10px;margin-bottom:6px">' +
-          '<span class="card-subtitle">常用套餐（点击一键添加）</span>' +
-          '<button type="button" class="btn btn-secondary btn-sm" id="btnManageCombos">管理套餐</button>' +
+        '<div class="row-between" style="margin-top:12px;margin-bottom:8px">' +
+          '<span class="card-subtitle">快捷套餐（左右滑动 · 点击即加）</span>' +
+          '<button type="button" class="btn btn-secondary btn-sm" id="btnManageCombos">管理</button>' +
         '</div>' +
-        '<div class="row-gap">' +
-          allCombos.map(function (c) {
-            return '<button type="button" class="chip" data-apply-combo="' + escapeHtml(c.id) + '">+ ' + escapeHtml(c.name) + '</button>';
-          }).join('') +
-        '</div>' +
+        '<div class="combo-strip">' + comboCardsHtml + '</div>' +
       '</section>' +
       sectionsHtml;
   }
@@ -473,20 +544,18 @@
         '<button type="button" data-fmode="custom">新建自定义食物</button>' +
       '</div>' +
       '<div id="foodPickPane" style="display:flex;flex-direction:column;gap:10px">' +
-        '<div class="form-grid">' +
-          '<div class="form-field">' +
-            '<label>餐次</label>' +
-            '<select class="input" id="fMealType">' +
-              '<option value="breakfast"' + (defaultMealType === 'breakfast' ? ' selected' : '') + '>早餐</option>' +
-              '<option value="lunch"' + (defaultMealType === 'lunch' ? ' selected' : '') + '>午餐</option>' +
-              '<option value="dinner"' + (defaultMealType === 'dinner' ? ' selected' : '') + '>晚餐</option>' +
-              '<option value="snack"' + (defaultMealType === 'snack' ? ' selected' : '') + '>加餐</option>' +
-            '</select>' +
+        '<div class="form-field">' +
+          '<label>餐次</label>' +
+          '<input type="hidden" id="fMealType" value="' + escapeHtml(defaultMealType) + '" />' +
+          '<div class="pill-group" data-pill-target="fMealType">' +
+            '<button type="button" class="' + (defaultMealType === 'breakfast' ? 'active' : '') + '" data-pval="breakfast">早餐</button>' +
+            '<button type="button" class="' + (defaultMealType === 'lunch' ? 'active' : '') + '" data-pval="lunch">午餐</button>' +
+            '<button type="button" class="' + (defaultMealType === 'dinner' ? 'active' : '') + '" data-pval="dinner">晚餐</button>' +
+            '<button type="button" class="' + (defaultMealType === 'snack' ? 'active' : '') + '" data-pval="snack">加餐</button>' +
           '</div>' +
-          '<div class="form-field">' +
-            '<label>搜索食物（支持多词空格筛选）</label>' +
-            '<input class="input" id="fSearch" placeholder="如：番茄炒蛋 / 鸡腿 熟 / 拿铁" />' +
-          '</div>' +
+        '</div>' +
+        '<div class="form-field">' +
+          '<input class="input" id="fSearch" placeholder="搜索食物，如：番茄炒蛋 / 鸡腿 熟 / 拿铁" />' +
         '</div>' +
         '<div class="chip-row" id="fCatChips">' +
           catChipsList.map(function (c) {
@@ -496,21 +565,26 @@
         '<div class="food-pick-list" id="fPickList"></div>' +
         '<div class="form-grid">' +
           '<div class="form-field">' +
-            '<label>计量方式</label>' +
-            '<select class="input" id="fUnitMode">' +
-              '<option value="grams">按克数（g）</option>' +
-              '<option value="unit">按常用份数</option>' +
-            '</select>' +
+            '<label>计量</label>' +
+            '<input type="hidden" id="fUnitMode" value="grams" />' +
+            '<div class="pill-group" data-pill-target="fUnitMode">' +
+              '<button type="button" class="active" data-pval="grams">克数 g</button>' +
+              '<button type="button" data-pval="unit">按份数</button>' +
+            '</div>' +
           '</div>' +
           '<div class="form-field">' +
-            '<label id="fQtyLabel">食用克数（g）</label>' +
-            '<input class="input num" id="fQty" type="number" min="1" step="1" value="' + (selectedFood && selectedFood.unitGrams ? selectedFood.unitGrams : 150) + '" />' +
+            '<label id="fQtyLabel">食用克数 (g)</label>' +
+            '<div class="stepper-wrap">' +
+              '<button type="button" class="stepper-btn" id="btnFQtyMinus" aria-label="减少">−</button>' +
+              '<input class="input num" id="fQty" type="number" min="0.5" step="1" style="text-align:center" value="' + (selectedFood && selectedFood.unitGrams ? selectedFood.unitGrams : 150) + '" />' +
+              '<button type="button" class="stepper-btn" id="btnFQtyPlus" aria-label="增加">＋</button>' +
+            '</div>' +
           '</div>' +
         '</div>' +
         '<div class="alert-box alert-teal num" id="fPreview"></div>' +
         '<div class="row-gap">' +
-          '<button type="button" class="btn btn-secondary" style="flex:1" id="btnSaveFoodContinue">保存并继续记</button>' +
-          '<button type="button" class="btn btn-primary" style="flex:1.4" id="btnSaveFoodLog">确认添加到' + MEAL_LABELS[defaultMealType] + '</button>' +
+          '<button type="button" class="btn btn-secondary" style="flex:1" id="btnSaveFoodContinue">保存并继续</button>' +
+          '<button type="button" class="btn btn-primary" style="flex:1.4" id="btnSaveFoodLog">添加到' + MEAL_LABELS[defaultMealType] + '</button>' +
         '</div>' +
       '</div>' +
       '<div id="foodCustomPane" style="display:none;flex-direction:column;gap:10px">' +
@@ -615,6 +689,17 @@
       searchEl.addEventListener('input', function () { renderFoodList(searchEl.value); });
       mealEl.addEventListener('change', updatePreview);
       qtyEl.addEventListener('input', updatePreview);
+      root.querySelector('#btnFQtyMinus').addEventListener('click', function () {
+        var delta = unitMode === 'unit' ? 0.5 : 25;
+        var minVal = unitMode === 'unit' ? 0.5 : 5;
+        qtyEl.value = String(Math.max(minVal, Math.round(((Number(qtyEl.value) || 0) - delta) * 10) / 10));
+        updatePreview();
+      });
+      root.querySelector('#btnFQtyPlus').addEventListener('click', function () {
+        var delta = unitMode === 'unit' ? 0.5 : 25;
+        qtyEl.value = String(Math.round(((Number(qtyEl.value) || 0) + delta) * 10) / 10);
+        updatePreview();
+      });
       unitEl.addEventListener('change', function () {
         unitMode = unitEl.value;
         if (unitMode === 'unit') {
@@ -807,27 +892,38 @@
 
     var html = '' +
       '<div class="form-grid">' +
-        '<div class="form-field full"><label>食物名称（历史快照）</label><input class="input" value="' + escapeHtml(item.foodName) + '" disabled style="opacity:0.7" /></div>' +
-        '<div class="form-field"><label>餐次</label>' +
-          '<select class="input" id="edMealType">' +
-            '<option value="breakfast"' + (item.mealType === 'breakfast' ? ' selected' : '') + '>早餐</option>' +
-            '<option value="lunch"' + (item.mealType === 'lunch' ? ' selected' : '') + '>午餐</option>' +
-            '<option value="dinner"' + (item.mealType === 'dinner' ? ' selected' : '') + '>晚餐</option>' +
-            '<option value="snack"' + (item.mealType === 'snack' ? ' selected' : '') + '>加餐</option>' +
-          '</select>' +
+        '<div class="form-field full"><label>食物</label><input class="input" value="' + escapeHtml(item.foodName) + '" disabled style="opacity:0.75" /></div>' +
+        '<div class="form-field full"><label>餐次</label>' +
+          '<input type="hidden" id="edMealType" value="' + escapeHtml(item.mealType) + '" />' +
+          '<div class="pill-group" data-pill-target="edMealType">' +
+            '<button type="button" class="' + (item.mealType === 'breakfast' ? 'active' : '') + '" data-pval="breakfast">早餐</button>' +
+            '<button type="button" class="' + (item.mealType === 'lunch' ? 'active' : '') + '" data-pval="lunch">午餐</button>' +
+            '<button type="button" class="' + (item.mealType === 'dinner' ? 'active' : '') + '" data-pval="dinner">晚餐</button>' +
+            '<button type="button" class="' + (item.mealType === 'snack' ? 'active' : '') + '" data-pval="snack">加餐</button>' +
+          '</div>' +
         '</div>' +
-        '<div class="form-field"><label>计量方式</label>' +
-          '<select class="input" id="edUnitMode">' +
-            '<option value="grams">按克数（g）</option>' +
-            '<option value="unit">按常用份数（1' + escapeHtml(uName) + '≈' + escapeHtml(uGrams) + 'g）</option>' +
-          '</select>' +
+        '<div class="form-field full"><label>计量方式</label>' +
+          '<input type="hidden" id="edUnitMode" value="grams" />' +
+          '<div class="pill-group" data-pill-target="edUnitMode">' +
+            '<button type="button" class="active" data-pval="grams">按克数 (g)</button>' +
+            '<button type="button" data-pval="unit">按份数（1' + escapeHtml(uName) + '≈' + escapeHtml(uGrams) + 'g）</button>' +
+          '</div>' +
         '</div>' +
-        '<div class="form-field full"><label id="edQtyLabel">食用克数 (g)</label><input class="input num" id="edGrams" type="number" min="1" step="1" value="' + escapeHtml(item.grams) + '" /></div>' +
+        '<div class="form-field full"><label id="edQtyLabel">食用克数 (g)</label>' +
+          '<div class="stepper-wrap">' +
+            '<button type="button" class="stepper-btn" id="btnEdQtyMinus" aria-label="减少">−</button>' +
+            '<input class="input num" id="edGrams" type="number" min="0.5" step="1" value="' + escapeHtml(item.grams) + '" />' +
+            '<button type="button" class="stepper-btn" id="btnEdQtyPlus" aria-label="增加">＋</button>' +
+          '</div>' +
+        '</div>' +
       '</div>' +
       '<div class="alert-box alert-teal num" id="edPreview"></div>' +
-      '<button type="button" class="btn btn-primary btn-block" id="btnSaveDietEdit">保存修改</button>';
+      '<div class="row-gap">' +
+        '<button type="button" class="btn btn-danger" id="btnDelDietInSheet">删除记录</button>' +
+        '<button type="button" class="btn btn-primary" style="flex:1" id="btnSaveDietEdit">保存修改</button>' +
+      '</div>';
 
-    openSheet('编辑饮食记录', html, function (root) {
+    openSheet('编辑饮食', html, function (root) {
       var gramsEl = root.querySelector('#edGrams');
       var unitModeEl = root.querySelector('#edUnitMode');
       var qtyLabelEl = root.querySelector('#edQtyLabel');
@@ -845,8 +941,21 @@
 
       function updatePrev() {
         var s = calcScaled();
-        prevEl.innerHTML = '更新后（' + s.grams + 'g）：热量 <strong>' + s.kcal + ' kcal</strong> · 蛋白 ' + s.proteinG + 'g · 碳水 ' + s.carbsG + 'g · 脂肪 ' + s.fatG + 'g';
+        prevEl.innerHTML = '更新后（' + s.grams + 'g）：<strong>' + s.kcal + ' kcal</strong> · 蛋 ' + s.proteinG + 'g · 碳 ' + s.carbsG + 'g · 脂 ' + s.fatG + 'g';
       }
+
+      root.querySelector('#btnEdQtyMinus').addEventListener('click', function () {
+        var isUnit = unitModeEl.value === 'unit';
+        var delta = isUnit ? 0.5 : 25;
+        var minVal = isUnit ? 0.5 : 5;
+        gramsEl.value = String(Math.max(minVal, Math.round(((Number(gramsEl.value) || 0) - delta) * 10) / 10));
+        updatePrev();
+      });
+      root.querySelector('#btnEdQtyPlus').addEventListener('click', function () {
+        var delta = unitModeEl.value === 'unit' ? 0.5 : 25;
+        gramsEl.value = String(Math.round(((Number(gramsEl.value) || 0) + delta) * 10) / 10);
+        updatePrev();
+      });
 
       unitModeEl.addEventListener('change', function () {
         if (unitModeEl.value === 'unit') {
@@ -862,6 +971,11 @@
       });
 
       gramsEl.addEventListener('input', updatePrev);
+      root.querySelector('#btnDelDietInSheet').addEventListener('click', function () {
+        DB.deleteRecord(dbConn, 'dietLogs', item.id)
+          .then(function () { closeSheet(); return reloadFromDB(); })
+          .then(function () { showToast('已删除饮食记录'); });
+      });
       root.querySelector('#btnSaveDietEdit').addEventListener('click', function () {
         var s = calcScaled();
         if (s.grams <= 0) return showToast('克数必须大于 0');
@@ -965,7 +1079,7 @@
     var list = appState.workoutLogs.filter(function (x) { return x.date === ui.activeDate; });
 
     var rowsHtml = list.length === 0
-      ? '<div class="empty-state">今日尚未记录训练，点击右上角按钮添加力量或有氧</div>'
+      ? '<div class="empty-state">暂无训练记录，点击右上角添加力量或有氧</div>'
       : '<div class="item-list">' + list.map(function (w) {
           var kcal = Calc.getWorkoutNetKcal(w, summary.effectiveWeightKg);
           var isManual = typeof w.manualNetKcal === 'number';
@@ -973,31 +1087,30 @@
           if (w.type === 'strength') {
             var vol = Calc.calculateStrengthVolume(w.sets, w.isUnilateral);
             var setStr = (w.sets || []).map(function (s) { return escapeHtml(s.weightKg) + 'kg×' + escapeHtml(s.reps); }).join(' / ');
-            detail = (w.sets || []).length + ' 组 · 容量 ' + escapeHtml(vol) + ' kg' + (w.durationMin ? ' · ' + escapeHtml(w.durationMin) + '分钟' : '') + '<br/>' + setStr;
+            detail = (w.sets || []).length + ' 组 · 容量 ' + escapeHtml(vol) + ' kg' + (w.durationMin ? ' · ' + escapeHtml(w.durationMin) + '分' : '') + '<br/>' + setStr;
           } else if (typeof w.speedKmh === 'number' && w.speedKmh > 0) {
             var paceStr = Calc.formatPace(Calc.speedKmhToPaceSec(w.speedKmh));
             var distKm = Math.round(w.speedKmh * ((w.durationMin || 0) / 60) * 100) / 100;
             var metVal = Calc.calculateACSMMet(w.speedKmh, w.inclinePct || 0, w.acsmMode || 'auto');
-            detail = escapeHtml(w.speedKmh) + ' km/h（配速 ' + escapeHtml(paceStr) + '）· 坡度 ' + escapeHtml(w.inclinePct || 0) + '%<br/>' +
+            detail = escapeHtml(w.speedKmh) + ' km/h（' + escapeHtml(paceStr) + '）· 坡度 ' + escapeHtml(w.inclinePct || 0) + '%<br/>' +
               escapeHtml(w.durationMin) + ' 分钟 · 约 ' + escapeHtml(distKm) + ' km · MET ' + escapeHtml(metVal);
           } else {
             var intLabel = w.intensity === 'high' ? '高强度' : w.intensity === 'low' ? '低强度' : '中强度';
             detail = intLabel + '（MET ' + escapeHtml(w.met) + '） · ' + escapeHtml(w.durationMin) + ' 分钟';
           }
-          return '<div class="item-row">' +
+          return '<div class="item-row item-row-tap" data-edit-workout="' + escapeHtml(w.id) + '">' +
             '<div class="item-main">' +
               '<div class="item-title">' +
                 escapeHtml(w.name) +
                 (w.type === 'strength' ? '<span class="badge badge-amber">' + escapeHtml(w.muscleGroup || '力量') + '</span>' : '<span class="badge badge-teal">有氧</span>') +
-                (w.isUnilateral ? '<span class="badge badge-muted">双边计入</span>' : '') +
-                (isManual ? '<span class="badge badge-indigo">手动覆盖</span>' : '') +
+                (w.isUnilateral ? '<span class="badge badge-muted">单侧×2</span>' : '') +
+                (isManual ? '<span class="badge badge-indigo">自定</span>' : '') +
               '</div>' +
               '<div class="item-meta num">' + detail + '</div>' +
             '</div>' +
             '<div class="item-right">' +
-              '<div class="num" style="font-weight:700;color:var(--accent-teal)">' + escapeHtml(kcal) + '<div style="font-size:10px;color:var(--text-muted);font-weight:400">净 kcal</div></div>' +
-              '<button type="button" class="icon-del" data-edit-workout="' + escapeHtml(w.id) + '" title="编辑">✎</button>' +
-              '<button type="button" class="icon-del" data-del-workout="' + escapeHtml(w.id) + '" title="删除">✕</button>' +
+              '<div class="num" style="font-weight:700;color:var(--accent-teal);text-align:right">' + escapeHtml(kcal) + '<div style="font-size:10px;color:var(--text-muted);font-weight:400">kcal</div></div>' +
+              '<span class="row-chevron">›</span>' +
             '</div>' +
           '</div>';
         }).join('') + '</div>';
@@ -1005,19 +1118,19 @@
     return '' +
       '<section class="mini-grid">' +
         '<div class="mini-card">' +
-          '<div class="mini-label">当日净运动消耗</div>' +
+          '<div class="mini-label">运动净消耗</div>' +
           '<div class="mini-big num" style="color:var(--accent-teal)">' + summary.netExerciseKcal + ' <span style="font-size:12px;color:var(--text-secondary)">kcal</span></div>' +
-          '<div class="mini-sub">已扣除 1 MET 静息代谢</div>' +
+          '<div class="mini-sub">已扣除静息代谢</div>' +
         '</div>' +
         '<div class="mini-card">' +
-          '<div class="mini-label">力量训练总容量</div>' +
+          '<div class="mini-label">力量容量</div>' +
           '<div class="mini-big num">' + summary.strengthVolumeKg + ' <span style="font-size:12px;color:var(--text-secondary)">kg</span></div>' +
-          '<div class="mini-sub">增肌进阶核心指标</div>' +
+          '<div class="mini-sub">重量 × 次数累计</div>' +
         '</div>' +
       '</section>' +
       '<section class="card">' +
         '<div class="card-header">' +
-          '<h2 class="card-title">今日训练记录</h2>' +
+          '<h2 class="card-title">当日训练</h2>' +
           '<button type="button" class="btn btn-primary btn-sm" id="btnOpenWorkoutSheet">+ 记训练</button>' +
         '</div>' +
         rowsHtml +
@@ -1061,7 +1174,7 @@
       // Strength Pane
       '<div id="wStrengthPane" style="display:flex;flex-direction:column;gap:10px">' +
         '<div class="form-field">' +
-          '<label>搜索动作（共 ' + allStrength.length + ' 个）</label>' +
+          '<label>搜索动作（共 ' + allStrength.length + ' 项）</label>' +
           '<input class="input" id="wsSearch" placeholder="如：卧推 / 深蹲 / 划船 / 飞鸟" />' +
         '</div>' +
         '<div class="chip-row" id="wsMuscleChips">' +
@@ -1072,22 +1185,29 @@
         '<div class="food-pick-list" style="max-height:150px" id="wsExList"></div>' +
         '<div class="form-grid">' +
           '<div class="form-field">' +
-            '<label>训练时长（分钟，留空按组数×2.5分）</label>' +
-            '<input class="input num" id="wsDuration" type="number" min="0" placeholder="如：30" />' +
+            '<label>时长 (分钟)</label>' +
+            '<input class="input num" id="wsDuration" type="number" min="0" placeholder="选填，默认按组数估" />' +
           '</div>' +
           '<div class="form-field">' +
-            '<label>单侧动作（双边完成 ×2）</label>' +
-            '<select class="input" id="wsUni"><option value="no">否（双侧/总重）</option><option value="yes">是（单侧双边×2）</option></select>' +
+            '<label>动作计重</label>' +
+            '<input type="hidden" id="wsUni" value="no" />' +
+            '<div class="pill-group" data-pill-target="wsUni">' +
+              '<button type="button" class="active" data-pval="no">双侧</button>' +
+              '<button type="button" data-pval="yes">单侧×2</button>' +
+            '</div>' +
           '</div>' +
         '</div>' +
-        '<div class="row-between"><label style="font-size:12px;color:var(--text-secondary)">训练组数（重量 kg × 次数）</label><button type="button" class="btn btn-secondary btn-sm" id="btnAddSet">+ 加一组</button></div>' +
+        '<div class="row-between"><label style="font-size:12px;color:var(--text-secondary)">组数明细（kg × 次）</label><button type="button" class="btn btn-secondary btn-sm" id="btnAddSet">+ 加一组</button></div>' +
         '<div id="wsSetsContainer" style="display:flex;flex-direction:column;gap:6px"></div>' +
         '<div class="form-field">' +
-          '<label>手动覆盖净运动消耗（可选，不含基础代谢）</label>' +
-          '<input class="input num" id="wsManualKcal" type="number" min="0" placeholder="留空则使用系统保守估算" />' +
+          '<label>自定义净消耗 (kcal)</label>' +
+          '<input class="input num" id="wsManualKcal" type="number" min="0" placeholder="选填，不含基础代谢" />' +
         '</div>' +
         '<div class="alert-box alert-teal num" id="wsPreview"></div>' +
-        '<button type="button" class="btn btn-primary btn-block" id="btnSaveStrength">保存力量训练</button>' +
+        '<div class="row-gap">' +
+          (isEditing ? '<button type="button" class="btn btn-danger" data-del-editing-workout="1">删除训练</button>' : '') +
+          '<button type="button" class="btn btn-primary" style="flex:1" id="btnSaveStrength">保存力量训练</button>' +
+        '</div>' +
       '</div>' +
 
       // Cardio Pane (ACSM Pace/Speed + Incline)
@@ -1108,14 +1228,22 @@
         '</div>' +
         '<div id="wcLevelFields" class="form-field" style="display:none">' +
           '<label>强度档位</label>' +
-          '<select class="input" id="wcIntensity"><option value="low">低强度</option><option value="medium" selected>中强度</option><option value="high">高强度</option></select>' +
+          '<input type="hidden" id="wcIntensity" value="medium" />' +
+          '<div class="pill-group" data-pill-target="wcIntensity">' +
+            '<button type="button" data-pval="low">低强度</button>' +
+            '<button type="button" class="active" data-pval="medium">中强度</button>' +
+            '<button type="button" data-pval="high">高强度</button>' +
+          '</div>' +
         '</div>' +
         '<div class="form-grid">' +
-          '<div class="form-field"><label>时长（分钟）</label><input class="input num" id="wcDuration" type="number" min="1" value="30" /></div>' +
-          '<div class="form-field"><label>手动覆盖净消耗（可选）</label><input class="input num" id="wcManualKcal" type="number" min="0" placeholder="不含基础代谢" /></div>' +
+          '<div class="form-field"><label>时长 (分钟)</label><input class="input num" id="wcDuration" type="number" min="1" value="30" /></div>' +
+          '<div class="form-field"><label>自定义净消耗 (kcal)</label><input class="input num" id="wcManualKcal" type="number" min="0" placeholder="选填，不含基础代谢" /></div>' +
         '</div>' +
         '<div class="alert-box alert-teal num" id="wcPreview"></div>' +
-        '<button type="button" class="btn btn-primary btn-block" id="btnSaveCardio">保存有氧训练</button>' +
+        '<div class="row-gap">' +
+          (isEditing ? '<button type="button" class="btn btn-danger" data-del-editing-workout="1">删除训练</button>' : '') +
+          '<button type="button" class="btn btn-primary" style="flex:1" id="btnSaveCardio">保存有氧训练</button>' +
+        '</div>' +
       '</div>' +
 
       // Custom Exercise Pane
@@ -1125,8 +1253,12 @@
           '<div class="form-field"><label>所属肌群</label>' +
             '<select class="input" id="ceMuscle"><option value="胸">胸</option><option value="背">背</option><option value="腿">腿</option><option value="肩">肩</option><option value="手臂">手臂</option><option value="核心">核心</option></select>' +
           '</div>' +
-          '<div class="form-field"><label>是否单侧动作</label>' +
-            '<select class="input" id="ceUni"><option value="no">否（双侧）</option><option value="yes">是（单侧双边×2）</option></select>' +
+          '<div class="form-field"><label>动作计重</label>' +
+            '<input type="hidden" id="ceUni" value="no" />' +
+            '<div class="pill-group" data-pill-target="ceUni">' +
+              '<button type="button" class="active" data-pval="no">双侧</button>' +
+              '<button type="button" data-pval="yes">单侧×2</button>' +
+            '</div>' +
           '</div>' +
         '</div>' +
         '<div class="row-gap">' +
@@ -1178,10 +1310,10 @@
               var preset = defaultSetsForEx(selectedEx);
               sets = preset.sets;
               lastHistoryDate = preset.lastDate;
-              uniSel.value = preset.isUnilateral ? 'yes' : 'no';
+              setPillValue(root, 'wsUni', preset.isUnilateral ? 'yes' : 'no');
               renderSets();
             } else {
-              uniSel.value = selectedEx.isUnilateral ? 'yes' : 'no';
+              setPillValue(root, 'wsUni', selectedEx.isUnilateral ? 'yes' : 'no');
             }
             renderExList(wsSearch.value);
             updateStrengthPreview();
@@ -1278,7 +1410,7 @@
         ceCancelBtn.style.display = 'none';
         root.querySelector('#ceName').value = '';
         root.querySelector('#ceMuscle').value = '胸';
-        root.querySelector('#ceUni').value = 'no';
+        setPillValue(root, 'ceUni', 'no');
       }
 
       function renderCeManageList() {
@@ -1308,7 +1440,7 @@
             ceCancelBtn.style.display = 'inline-flex';
             root.querySelector('#ceName').value = target.name;
             root.querySelector('#ceMuscle').value = target.muscleGroup || '胸';
-            root.querySelector('#ceUni').value = target.isUnilateral ? 'yes' : 'no';
+            setPillValue(root, 'ceUni', target.isUnilateral ? 'yes' : 'no');
           });
         });
 
@@ -1356,7 +1488,7 @@
             appState.customExercises.push(savedEx);
           }
           selectedEx = savedEx;
-          uniSel.value = savedEx.isUnilateral ? 'yes' : 'no';
+          setPillValue(root, 'wsUni', savedEx.isUnilateral ? 'yes' : 'no');
           resetCeForm();
           renderCeManageList();
           root.querySelector('#wTypeTabs button[data-wtype="strength"]').click();
@@ -1488,15 +1620,24 @@
         });
       });
 
+      root.querySelectorAll('[data-del-editing-workout]').forEach(function (delBtn) {
+        delBtn.addEventListener('click', function () {
+          if (!isEditing) return;
+          DB.deleteRecord(dbConn, 'workoutLogs', editingWorkout.id)
+            .then(function () { closeSheet(); return reloadFromDB(); })
+            .then(function () { showToast('已删除训练记录'); });
+        });
+      });
+
       renderExList('');
       renderSets();
       if (isEditing && editingWorkout.type === 'strength') {
-        uniSel.value = editingWorkout.isUnilateral ? 'yes' : 'no';
+        setPillValue(root, 'wsUni', editingWorkout.isUnilateral ? 'yes' : 'no');
         if (editingWorkout.durationMin) durInput.value = editingWorkout.durationMin;
         if (typeof editingWorkout.manualNetKcal === 'number') manInput.value = editingWorkout.manualNetKcal;
-        root.querySelector('#btnSaveStrength').textContent = '保存力量修改';
+        root.querySelector('#btnSaveStrength').textContent = '保存修改';
       } else {
-        uniSel.value = initPreset.isUnilateral ? 'yes' : 'no';
+        setPillValue(root, 'wsUni', initPreset.isUnilateral ? 'yes' : 'no');
       }
       updateStrengthPreview();
       updateCardioModeUI();
@@ -1512,10 +1653,10 @@
           syncPaceFromSpeed();
         }
         if (typeof editingWorkout.inclinePct === 'number') inclineEl.value = editingWorkout.inclinePct;
-        if (editingWorkout.intensity) intSel.value = editingWorkout.intensity;
+        if (editingWorkout.intensity) setPillValue(root, 'wcIntensity', editingWorkout.intensity);
         if (editingWorkout.durationMin) cDur.value = editingWorkout.durationMin;
         if (typeof editingWorkout.manualNetKcal === 'number') cMan.value = editingWorkout.manualNetKcal;
-        root.querySelector('#btnSaveCardio').textContent = '保存有氧修改';
+        root.querySelector('#btnSaveCardio').textContent = '保存修改';
         updateCardioPreview();
       }
     });
@@ -1533,12 +1674,12 @@
     var circStatus = Calc.getWeeklyCircumferenceStatus(ui.activeDate, appState.bodyLogs);
     var circOpenAttr = (circStatus.hasToday || circStatus.isDue) ? ' open' : '';
     var circBadgeHtml = circStatus.hasToday
-      ? '<span class="badge badge-teal">今日已记录</span>'
+      ? '<span class="badge badge-teal">今日已测</span>'
       : circStatus.lastDate === null
-        ? '<span class="badge badge-amber">建议每周 1 次 · 可首次测量</span>'
+        ? '<span class="badge badge-amber">建议每周 1 次</span>'
         : circStatus.isDue
-          ? '<span class="badge badge-amber">距上次 ' + circStatus.daysSince + ' 天 · 建议本周测量</span>'
-          : '<span class="badge badge-muted">每周 1 次即可 · 距上次 ' + circStatus.daysSince + ' 天</span>';
+          ? '<span class="badge badge-amber">距上次 ' + circStatus.daysSince + ' 天 · 建议测量</span>'
+          : '<span class="badge badge-muted">距上次 ' + circStatus.daysSince + ' 天</span>';
 
     var defaultBedDate = Calc.addDays(ui.activeDate, -1);
 
@@ -1546,23 +1687,24 @@
       '<section class="card">' +
         '<div class="card-header">' +
           '<div>' +
-            '<h2 class="card-title">每日体重与体脂（' + formatShortDate(ui.activeDate) + '）</h2>' +
-            '<div class="card-subtitle">日常只需记体重，体脂可参考下方无仪器区间估值</div>' +
+            '<h2 class="card-title">体重与体脂</h2>' +
+            '<div class="card-subtitle">日常记体重即可，体脂可参考下方估值</div>' +
           '</div>' +
+          '<span class="badge badge-muted num">' + formatShortDate(ui.activeDate) + '</span>' +
         '</div>' +
         '<div class="form-grid">' +
-          '<div class="form-field"><label>今日体重 (kg，25~250)</label><input class="input num" id="inWeight" type="number" step="0.1" min="25" max="250" value="' + (existingBody.weightKg != null ? escapeHtml(existingBody.weightKg) : '') + '" placeholder="上次 ' + escapeHtml(effW) + ' kg" /></div>' +
-          '<div class="form-field"><label>体脂率 (% ，选填)</label><input class="input num" id="inBodyFat" type="number" step="0.1" min="3" max="60" value="' + (existingBody.bodyFatPct != null ? escapeHtml(existingBody.bodyFatPct) : '') + '" placeholder="手填或点下方估算" /></div>' +
+          '<div class="form-field"><label>体重 (kg)</label><input class="input num" id="inWeight" type="number" step="0.1" min="25" max="250" value="' + (existingBody.weightKg != null ? escapeHtml(existingBody.weightKg) : '') + '" placeholder="上次 ' + escapeHtml(effW) + ' kg" /></div>' +
+          '<div class="form-field"><label>体脂率 (%)</label><input class="input num" id="inBodyFat" type="number" step="0.1" min="3" max="60" value="' + (existingBody.bodyFatPct != null ? escapeHtml(existingBody.bodyFatPct) : '') + '" placeholder="选填 / 点下方填入" /></div>' +
         '</div>' +
         '<div class="bf-est-box" id="bfEstimateBox"></div>' +
         '<details class="weekly-circ-box"' + circOpenAttr + '>' +
           '<summary>' +
-            '<span>身体围度（腰/胸/臀/臂/腿）</span>' +
+            '<span>身体围度</span>' +
             circBadgeHtml +
           '</summary>' +
           '<div class="weekly-circ-inner">' +
             '<div class="card-subtitle" style="margin-bottom:8px">' +
-              (circStatus.lastDate ? '上次测量：' + escapeHtml(circStatus.lastDate) + ' · 下次建议：' + escapeHtml(circStatus.nextSuggestedDate) + '（填写腰围还能显著提升体脂估值准确度）' : '围度变化较慢，建议每周固定一天早晨空腹测量一次即可。') +
+              (circStatus.lastDate ? '上次：' + escapeHtml(circStatus.lastDate) + ' · 下次建议：' + escapeHtml(circStatus.nextSuggestedDate) + '（填腰围可提升体脂估算精度）' : '围度变化较慢，每周固定一天空腹测量即可。') +
             '</div>' +
             '<div class="form-grid">' +
               '<div class="form-field"><label>腰围 (cm)</label><input class="input num" id="inWaist" type="number" step="0.1" min="1" max="250" value="' + (existingBody.waistCm != null ? escapeHtml(existingBody.waistCm) : '') + '" placeholder="' + (circStatus.lastWaistCm ? '上次 ' + escapeHtml(circStatus.lastWaistCm) : '选填') + '" /></div>' +
@@ -1575,10 +1717,10 @@
             '</div>' +
           '</div>' +
         '</details>' +
-        '<button type="button" class="btn btn-primary btn-block" style="margin-top:12px" id="btnSaveBody">保存当日身体数据</button>' +
+        '<button type="button" class="btn btn-primary btn-block" style="margin-top:12px" id="btnSaveBody">保存身体数据</button>' +
       '</section>' +
       '<section class="card">' +
-        '<div class="card-header"><h3 class="card-title">近期身体记录</h3></div>' +
+        '<div class="card-header"><h3 class="card-title">近期记录</h3><span class="card-subtitle">点击可跳转编辑该日</span></div>' +
         (recentBodies.length === 0
           ? '<div class="empty-state">暂无身体记录</div>'
           : '<div class="item-list">' + recentBodies.map(function (b) {
@@ -1590,12 +1732,12 @@
               else if (b.armCm) circ.push('臂 ' + b.armCm);
               if (b.leftThighCm || b.rightThighCm) circ.push('腿 ' + (b.leftThighCm || '-') + '/' + (b.rightThighCm || '-'));
               else if (b.thighCm) circ.push('腿 ' + b.thighCm);
-              return '<div class="item-row">' +
+              return '<div class="item-row item-row-tap" data-jump-body-date="' + escapeHtml(b.date) + '">' +
                 '<div class="item-main">' +
                   '<div class="item-title num">' + escapeHtml(b.date) + ' · <strong>' + (b.weightKg != null ? escapeHtml(b.weightKg) + ' kg' : '—') + '</strong>' + (b.bodyFatPct != null ? ' <span class="badge badge-muted">体脂 ' + escapeHtml(b.bodyFatPct) + '%</span>' : '') + '</div>' +
                   (circ.length ? '<div class="item-meta num">' + escapeHtml(circ.join(' · ')) + ' cm</div>' : '') +
                 '</div>' +
-                '<button type="button" class="icon-del" data-del-body="' + escapeHtml(b.id) + '">✕</button>' +
+                '<button type="button" class="icon-del" data-del-body="' + escapeHtml(b.id) + '" title="删除">✕</button>' +
               '</div>';
             }).join('') + '</div>') +
       '</section>';
@@ -1604,18 +1746,33 @@
       '<section class="card">' +
         '<div class="card-header">' +
           '<div>' +
-            '<h2 class="card-title">睡眠作息录入</h2>' +
-            '<div class="card-subtitle">选择真实入睡与起床日期，系统自动精确计算跨日时长</div>' +
+            '<h2 class="card-title">记录睡眠</h2>' +
+            '<div class="card-subtitle">选定入睡与起床日期，自动计算跨日时长</div>' +
           '</div>' +
-          '<span class="badge badge-indigo">归属起床日</span>' +
+          '<span class="badge badge-indigo">归起床日</span>' +
         '</div>' +
         '<div class="form-grid">' +
           '<div class="form-field"><label>入睡日期</label><input class="input num" id="inBedDate" type="date" value="' + escapeHtml(defaultBedDate) + '" /></div>' +
           '<div class="form-field"><label>入睡时间</label><input class="input num" id="inBedTime" type="time" value="23:30" /></div>' +
-          '<div class="form-field"><label>起床日期（归属日）</label><input class="input num" id="inWakeDate" type="date" value="' + escapeHtml(ui.activeDate) + '" /></div>' +
+          '<div class="form-field"><label>起床日期</label><input class="input num" id="inWakeDate" type="date" value="' + escapeHtml(ui.activeDate) + '" /></div>' +
           '<div class="form-field"><label>起床时间</label><input class="input num" id="inWakeTime" type="time" value="07:05" /></div>' +
-          '<div class="form-field"><label>睡眠类型</label><select class="input" id="inSleepMain"><option value="main">主睡眠（计入规律度）</option><option value="nap">午休 / 小睡</option></select></div>' +
-          '<div class="form-field"><label>睡眠质量（1~5分）</label><select class="input" id="inSleepQuality"><option value="5">5 分 · 极佳</option><option value="4" selected>4 分 · 良好</option><option value="3">3 分 · 一般</option><option value="2">2 分 · 较差</option><option value="1">1 分 · 很差</option></select></div>' +
+          '<div class="form-field full"><label>睡眠类型</label>' +
+            '<input type="hidden" id="inSleepMain" value="main" />' +
+            '<div class="pill-group" data-pill-target="inSleepMain">' +
+              '<button type="button" class="active" data-pval="main">主睡眠</button>' +
+              '<button type="button" data-pval="nap">午休小睡</button>' +
+            '</div>' +
+          '</div>' +
+          '<div class="form-field full"><label>睡眠质量</label>' +
+            '<input type="hidden" id="inSleepQuality" value="4" />' +
+            '<div class="pill-group" data-pill-target="inSleepQuality">' +
+              '<button type="button" data-pval="5">5 极佳</button>' +
+              '<button type="button" class="active" data-pval="4">4 良好</button>' +
+              '<button type="button" data-pval="3">3 一般</button>' +
+              '<button type="button" data-pval="2">2 较差</button>' +
+              '<button type="button" data-pval="1">1 很差</button>' +
+            '</div>' +
+          '</div>' +
         '</div>' +
         '<div id="sleepDurationPreview" style="margin-top:10px"></div>' +
         '<div class="form-field" style="margin-top:10px"><label>状态标签（可多选）</label>' +
@@ -1623,10 +1780,10 @@
             SLEEP_TAGS.map(function (tg) { return '<button type="button" class="chip" data-stag="' + tg + '">' + tg + '</button>'; }).join('') +
           '</div>' +
         '</div>' +
-        '<button type="button" class="btn btn-primary btn-block" style="margin-top:12px" id="btnSaveSleep">添加睡眠记录</button>' +
+        '<button type="button" class="btn btn-primary btn-block" style="margin-top:12px" id="btnSaveSleep">保存睡眠记录</button>' +
       '</section>' +
       '<section class="card">' +
-        '<div class="card-header"><h3 class="card-title">' + formatShortDate(ui.activeDate) + ' 睡眠记录</h3></div>' +
+        '<div class="card-header"><h3 class="card-title">' + formatShortDate(ui.activeDate) + ' 睡眠</h3></div>' +
         (daySleeps.length === 0
           ? '<div class="empty-state">当日暂无睡眠记录</div>'
           : '<div class="item-list">' + daySleeps.map(function (s) {
@@ -1635,16 +1792,15 @@
               var dateSpanText = resolved.bedDate !== resolved.wakeDate
                 ? resolved.bedDate.slice(5) + ' ' + s.bedTime + ' → ' + resolved.wakeDate.slice(5) + ' ' + s.wakeTime
                 : resolved.wakeDate.slice(5) + ' ' + s.bedTime + ' → ' + s.wakeTime;
-              return '<div class="item-row">' +
+              return '<div class="item-row item-row-tap" data-edit-sleep="' + escapeHtml(s.id) + '">' +
                 '<div class="item-main">' +
                   '<div class="item-title num">' + escapeHtml(dateSpanText) + ' · ' + formatDuration(dur) +
-                    ' <span class="badge ' + (s.isMain ? 'badge-indigo' : 'badge-muted') + '">' + (s.isMain ? '主睡眠' : '小睡') + '</span>' +
+                    ' <span class="badge ' + (s.isMain ? 'badge-indigo' : 'badge-muted') + '">' + (s.isMain ? '主睡' : '小睡') + '</span>' +
                   '</div>' +
-                  '<div class="item-meta">质量 ' + escapeHtml(s.quality) + '/5 分' + (s.tags && s.tags.length ? ' · ' + escapeHtml(s.tags.join('、')) : '') + '</div>' +
+                  '<div class="item-meta">质量 ' + escapeHtml(s.quality) + '/5' + (s.tags && s.tags.length ? ' · ' + escapeHtml(s.tags.join('、')) : '') + '</div>' +
                 '</div>' +
                 '<div class="item-right">' +
-                  '<button type="button" class="icon-del" data-edit-sleep="' + escapeHtml(s.id) + '" title="编辑">✎</button>' +
-                  '<button type="button" class="icon-del" data-del-sleep="' + escapeHtml(s.id) + '" title="删除">✕</button>' +
+                  '<span class="row-chevron">›</span>' +
                 '</div>' +
               '</div>';
             }).join('') + '</div>') +
@@ -1652,8 +1808,8 @@
 
     return '' +
       '<div class="segmented" id="recSubTabs">' +
-        '<button type="button" class="' + (ui.recordsSubTab === 'body' ? 'active' : '') + '" data-rsub="body">身体维度与体重</button>' +
-        '<button type="button" class="' + (ui.recordsSubTab === 'sleep' ? 'active' : '') + '" data-rsub="sleep">睡眠与作息</button>' +
+        '<button type="button" class="' + (ui.recordsSubTab === 'body' ? 'active' : '') + '" data-rsub="body">身体数据</button>' +
+        '<button type="button" class="' + (ui.recordsSubTab === 'sleep' ? 'active' : '') + '" data-rsub="sleep">睡眠记录</button>' +
       '</div>' +
       (ui.recordsSubTab === 'body' ? bodyPane : sleepPane);
   }
@@ -1814,80 +1970,80 @@
       '<section class="card">' +
         '<div class="row-between" style="margin-bottom:10px">' +
           '<div>' +
-            '<h2 class="card-title">7 天周期复盘</h2>' +
+            '<h2 class="card-title">周期复盘</h2>' +
             '<div class="card-subtitle num">' + cur.startDate + ' ~ ' + cur.endDate + '</div>' +
           '</div>' +
           '<span class="badge ' + (cur.isInProgress ? 'badge-amber' : 'badge-teal') + '">' +
-            (cur.isInProgress ? '进行中 第 ' + cur.elapsedDays + '/7 天' : (ui.cycleOffset > 0 ? '未来周期' : '已完成周期')) +
+            (cur.isInProgress ? '第 ' + cur.elapsedDays + '/7 天' : (ui.cycleOffset > 0 ? '未来周期' : '已完成')) +
           '</span>' +
         '</div>' +
         '<div class="row-between" style="margin-bottom:10px">' +
-          '<button type="button" class="btn btn-secondary btn-sm" id="btnPrevCycle">‹ 前一周期</button>' +
-          '<button type="button" class="btn btn-secondary btn-sm" id="btnCurrentCycle"' + (ui.cycleOffset === 0 ? ' disabled style="opacity:0.45"' : '') + '>回到当前</button>' +
-          '<button type="button" class="btn btn-secondary btn-sm" id="btnNextCycle">后一周期 ›</button>' +
+          '<button type="button" class="btn btn-secondary btn-sm" id="btnPrevCycle">‹ 上一周期</button>' +
+          '<button type="button" class="btn btn-secondary btn-sm" id="btnCurrentCycle"' + (ui.cycleOffset === 0 ? ' disabled style="opacity:0.45"' : '') + '>回当前</button>' +
+          '<button type="button" class="btn btn-secondary btn-sm" id="btnNextCycle">下一周期 ›</button>' +
         '</div>' +
         '<div class="row-between">' +
-          '<span class="card-subtitle">划分方式：' + (appState.cycleSettings.mode === 'natural_week' ? '自然周（周一~周日）' : '自定义每7天') + '</span>' +
-          '<button type="button" class="btn btn-secondary btn-sm" id="btnToggleCycleMode">切换划分方式</button>' +
+          '<span class="card-subtitle">周期模式：' + (appState.cycleSettings.mode === 'natural_week' ? '自然周（周一~周日）' : '自定义每7天') + '</span>' +
+          '<button type="button" class="btn btn-secondary btn-sm" id="btnToggleCycleMode">切换</button>' +
         '</div>' +
         (appState.cycleSettings.mode === 'custom_7d'
           ? '<div class="row-between" style="margin-top:8px">' +
-              '<label class="card-subtitle" for="customCycleStartInput">自定义周期起始日</label>' +
+              '<label class="card-subtitle" for="customCycleStartInput">起始日期</label>' +
               '<input class="input num" id="customCycleStartInput" type="date" style="width:auto;padding:5px 8px" value="' + escapeHtml(appState.cycleSettings.customStartDate || ui.todayDate) + '" />' +
             '</div>'
           : '') +
-        (!cur.isInProgress && ui.cycleOffset < 0 ? '<div class="alert-box alert-teal" style="margin-top:10px">该 7 天周期已结束，建议定期点击下方“导出 JSON 备份”保存数据。</div>' : '') +
+        (!cur.isInProgress && ui.cycleOffset < 0 ? '<div class="alert-box alert-teal" style="margin-top:10px">该周期已结束，建议定期在下方导出备份。</div>' : '') +
       '</section>' +
 
       '<section class="mini-grid">' +
         '<div class="mini-card">' +
-          '<div class="mini-label">7天体重均值（已记 ' + cur.weightLoggedDays + '/7 天）</div>' +
+          '<div class="mini-label">体重均值 · ' + cur.weightLoggedDays + '/7天</div>' +
           '<div class="mini-big num">' + (cur.avgWeightKg != null ? cur.avgWeightKg + ' kg' : '—') + '</div>' +
           '<div class="mini-sub">' + renderDeltaText(cur.avgWeightKg, prev.avgWeightKg, ' kg', weightDeltaMode) + '</div>' +
         '</div>' +
         '<div class="mini-card">' +
-          '<div class="mini-label">体脂均值（已记 ' + cur.bodyFatLoggedDays + '/7 天）</div>' +
+          '<div class="mini-label">体脂均值 · ' + cur.bodyFatLoggedDays + '/7天</div>' +
           '<div class="mini-big num">' + (cur.avgBodyFatPct != null ? cur.avgBodyFatPct + '%' : '—') + '</div>' +
           '<div class="mini-sub">' + renderDeltaText(cur.avgBodyFatPct, prev.avgBodyFatPct, '%', true) + '</div>' +
         '</div>' +
         '<div class="mini-card">' +
-          '<div class="mini-label">累计净热量（完整 ' + cur.dietCompleteCount + '/7 天）</div>' +
+          '<div class="mini-label">累计净热量 · ' + cur.dietCompleteCount + '/7天</div>' +
           '<div class="mini-big num" style="color:' + (cur.cumulativeNetBalanceKcal != null && cur.cumulativeNetBalanceKcal <= 0 ? 'var(--accent-teal)' : 'var(--accent-amber)') + '">' +
             (cur.cumulativeNetBalanceKcal != null ? (cur.cumulativeNetBalanceKcal > 0 ? '+' : '') + cur.cumulativeNetBalanceKcal : '—') +
           '</div>' +
           '<div class="mini-sub">' +
             (cur.isInProgress ? '截至第 ' + cur.elapsedDays + ' 天 · ' : '') +
             '蛋白达标 ' + cur.proteinMetDays + '/' + cur.dietCompleteCount + ' 天' +
-            (cur.dietIncompleteCount > 0 ? '<br/>另有 ' + cur.dietIncompleteCount + ' 天未完成暂估未计入' : '') +
+            (cur.dietIncompleteCount > 0 ? '<br/>' + cur.dietIncompleteCount + ' 天未打卡暂不计入' : '') +
           '</div>' +
         '</div>' +
         '<div class="mini-card">' +
-          '<div class="mini-label">训练与总容量</div>' +
+          '<div class="mini-label">训练汇总</div>' +
           '<div class="mini-big num">' + cur.workoutDays + ' <span style="font-size:12px;color:var(--text-secondary)">天</span></div>' +
-          '<div class="mini-sub num">净消耗 ' + cur.totalNetExerciseKcal + ' kcal<br/>总容量 ' + cur.totalStrengthVolumeKg + ' kg</div>' +
+          '<div class="mini-sub num">净消耗 ' + cur.totalNetExerciseKcal + ' kcal<br/>容量 ' + cur.totalStrengthVolumeKg + ' kg</div>' +
         '</div>' +
       '</section>' +
 
       '<section class="card">' +
-        '<div class="card-header"><h3 class="card-title">本周期每日热量摄入</h3><span class="card-subtitle">虚线为目标 · 半透明为未完暂估</span></div>' +
+        '<div class="card-header"><h3 class="card-title">热量摄入</h3><span class="card-subtitle">虚线目标 · 半透明未打卡</span></div>' +
         renderCalorieSvg(cur.dailySummaries, cur.isInProgress ? ui.todayDate : null) +
       '</section>' +
 
       '<section class="card">' +
-        '<div class="card-header"><h3 class="card-title">本周期体重趋势</h3><span class="card-subtitle">缺测日自动跳过不补 0</span></div>' +
+        '<div class="card-header"><h3 class="card-title">体重趋势</h3><span class="card-subtitle">缺测日自动跳过</span></div>' +
         renderWeightSvg(cur.dailySummaries, cur.isInProgress ? ui.todayDate : null) +
       '</section>' +
 
       '<section class="card">' +
-        '<div class="card-header"><h3 class="card-title">睡眠与作息规律度</h3><span class="badge badge-indigo">' + cur.sleepRegularity.label + (cur.sleepRegularity.madMin != null ? ' · MAD ' + cur.sleepRegularity.madMin + '分' : '') + '</span></div>' +
+        '<div class="card-header"><h3 class="card-title">睡眠规律</h3><span class="badge badge-indigo">' + cur.sleepRegularity.label + (cur.sleepRegularity.madMin != null ? ' · 偏差 ' + cur.sleepRegularity.madMin + '分' : '') + '</span></div>' +
         '<div class="row-between">' +
-          '<span class="card-subtitle">日均睡眠时长（已记 ' + cur.sleepLoggedNights + '/7 晚）</span>' +
+          '<span class="card-subtitle">日均时长（' + cur.sleepLoggedNights + '/7 晚）</span>' +
           '<strong class="num">' + formatDuration(cur.avgSleepMin) + '</strong>' +
         '</div>' +
       '</section>' +
 
       '<section class="card">' +
-        '<div class="card-header"><h3 class="card-title">围度最新值对比</h3></div>' +
+        '<div class="card-header"><h3 class="card-title">围度对比</h3></div>' +
         '<table class="table-compact">' +
           '<thead><tr><th>部位</th><th class="right">本周期</th><th class="right">上周期</th><th class="right">变化</th></tr></thead>' +
           '<tbody>' + circRows + '</tbody>' +
@@ -1896,17 +2052,17 @@
 
       '<section class="card">' +
         '<div class="card-header">' +
-          '<div><h3 class="card-title">个人档案与目标设置</h3><div class="card-subtitle">当前：' + escapeHtml(goalInfo.label) + ' · 活动系数 ' + escapeHtml(curProfile.activityFactor) + '（NEAT）</div></div>' +
+          '<div><h3 class="card-title">目标与数据</h3><div class="card-subtitle">' + escapeHtml(goalInfo.label) + ' · 活动系数 ' + escapeHtml(curProfile.activityFactor) + '</div></div>' +
           '<button type="button" class="btn btn-secondary btn-sm" id="btnOpenProfileSheet">编辑目标</button>' +
         '</div>' +
         '<div class="row-between" style="margin-bottom:10px">' +
-          '<span class="card-subtitle">存储状态</span>' + persistBadge +
+          '<span class="card-subtitle">本地存储</span>' + persistBadge +
         '</div>' +
         '<div class="row-gap">' +
-          '<button type="button" class="btn btn-secondary btn-sm" id="btnExportJson">导出 JSON 备份</button>' +
-          '<button type="button" class="btn btn-secondary btn-sm" id="btnImportJson">导入 JSON 恢复</button>' +
-          '<button type="button" class="btn btn-secondary btn-sm" id="btnLoadSample">载入示例数据</button>' +
-          '<button type="button" class="btn btn-danger btn-sm" id="btnClearAll">清空全部数据</button>' +
+          '<button type="button" class="btn btn-secondary btn-sm" id="btnExportJson">导出备份</button>' +
+          '<button type="button" class="btn btn-secondary btn-sm" id="btnImportJson">导入恢复</button>' +
+          '<button type="button" class="btn btn-secondary btn-sm" id="btnLoadSample">示例数据</button>' +
+          '<button type="button" class="btn btn-danger btn-sm" id="btnClearAll">清空数据</button>' +
         '</div>' +
       '</section>';
   }
@@ -1918,20 +2074,22 @@
 
     var html = '' +
       '<div class="form-grid">' +
-        '<div class="form-field"><label>目标模式（今日生效，不改历史）</label>' +
-          '<select class="input" id="pGoalMode">' +
-            '<option value="fat_loss"' + (cur.goalMode === 'fat_loss' ? ' selected' : '') + '>减脂（默认 -400 kcal）</option>' +
-            '<option value="muscle_gain"' + (cur.goalMode === 'muscle_gain' ? ' selected' : '') + '>增肌（默认 +250 kcal）</option>' +
-            '<option value="maintain"' + (cur.goalMode === 'maintain' ? ' selected' : '') + '>维持（收支平衡）</option>' +
-          '</select>' +
+        '<div class="form-field full"><label>目标模式（今日生效，不改历史）</label>' +
+          '<input type="hidden" id="pGoalMode" value="' + escapeHtml(cur.goalMode) + '" />' +
+          '<div class="pill-group" data-pill-target="pGoalMode">' +
+            '<button type="button" class="' + (cur.goalMode === 'fat_loss' ? 'active' : '') + '" data-pval="fat_loss">减脂 -400</button>' +
+            '<button type="button" class="' + (cur.goalMode === 'maintain' ? 'active' : '') + '" data-pval="maintain">维持</button>' +
+            '<button type="button" class="' + (cur.goalMode === 'muscle_gain' ? 'active' : '') + '" data-pval="muscle_gain">增肌 +250</button>' +
+          '</div>' +
         '</div>' +
-        '<div class="form-field"><label>性别</label>' +
-          '<select class="input" id="pGender">' +
-            '<option value="male"' + (cur.gender === 'male' ? ' selected' : '') + '>男</option>' +
-            '<option value="female"' + (cur.gender === 'female' ? ' selected' : '') + '>女</option>' +
-          '</select>' +
+        '<div class="form-field full"><label>性别</label>' +
+          '<input type="hidden" id="pGender" value="' + escapeHtml(cur.gender) + '" />' +
+          '<div class="pill-group" data-pill-target="pGender">' +
+            '<button type="button" class="' + (cur.gender === 'male' ? 'active' : '') + '" data-pval="male">男</button>' +
+            '<button type="button" class="' + (cur.gender === 'female' ? 'active' : '') + '" data-pval="female">女</button>' +
+          '</div>' +
         '</div>' +
-        '<div class="form-field full"><label>日常活动系数（仅 NEAT）</label>' +
+        '<div class="form-field full"><label>日常活动量（不含运动）</label>' +
           '<select class="input" id="pActivity">' +
             Calc.ACTIVITY_LEVELS.map(function (a) {
               return '<option value="' + a.value + '"' + (cur.activityFactor === a.value ? ' selected' : '') + '>' + a.value + ' · ' + a.label + '（' + a.desc + '）</option>';
@@ -1940,15 +2098,15 @@
         '</div>' +
         '<div class="form-field"><label>身高 (cm)</label><input class="input num" id="pHeight" type="number" min="100" max="240" value="' + escapeHtml(cur.heightCm) + '" /></div>' +
         '<div class="form-field"><label>年龄</label><input class="input num" id="pAge" type="number" min="12" max="100" value="' + escapeHtml(cur.age) + '" /></div>' +
-        '<div class="form-field"><label>初始/基准体重 (kg)</label><input class="input num" id="pInitWeight" type="number" step="0.1" min="25" max="250" value="' + escapeHtml(cur.initialWeightKg) + '" /></div>' +
-        '<div class="form-field"><label>自定义热量差值 (kcal，可选)</label><input class="input num" id="pCustomDelta" type="number" value="' + (cur.customKcalDelta != null ? escapeHtml(cur.customKcalDelta) : '') + '" placeholder="留空用默认值" /></div>' +
-        '<div class="form-field"><label>自定义蛋白质目标 (g，可选)</label><input class="input num" id="pCustomPro" type="number" min="0" value="' + (cur.customProteinG != null ? escapeHtml(cur.customProteinG) : '') + '" placeholder="默认 ' + curTargets.proteinG + 'g" /></div>' +
-        '<div class="form-field"><label>自定义脂肪目标 (g，可选)</label><input class="input num" id="pCustomFat" type="number" min="0" value="' + (cur.customFatG != null ? escapeHtml(cur.customFatG) : '') + '" placeholder="默认 ' + curTargets.fatG + 'g" /></div>' +
+        '<div class="form-field"><label>基准体重 (kg)</label><input class="input num" id="pInitWeight" type="number" step="0.1" min="25" max="250" value="' + escapeHtml(cur.initialWeightKg) + '" /></div>' +
+        '<div class="form-field"><label>热量差值 (kcal)</label><input class="input num" id="pCustomDelta" type="number" value="' + (cur.customKcalDelta != null ? escapeHtml(cur.customKcalDelta) : '') + '" placeholder="选填，默认按模式" /></div>' +
+        '<div class="form-field"><label>蛋白目标 (g)</label><input class="input num" id="pCustomPro" type="number" min="0" value="' + (cur.customProteinG != null ? escapeHtml(cur.customProteinG) : '') + '" placeholder="默认 ' + curTargets.proteinG + 'g" /></div>' +
+        '<div class="form-field"><label>脂肪目标 (g)</label><input class="input num" id="pCustomFat" type="number" min="0" value="' + (cur.customFatG != null ? escapeHtml(cur.customFatG) : '') + '" placeholder="默认 ' + curTargets.fatG + 'g" /></div>' +
       '</div>' +
       '<div id="pValidationMsg"></div>' +
-      '<button type="button" class="btn btn-primary btn-block" id="btnSaveProfile">保存目标配置（今日起生效）</button>';
+      '<button type="button" class="btn btn-primary btn-block" id="btnSaveProfile">保存目标（今日生效）</button>';
 
-    openSheet('个人档案与目标设置', html, function (root) {
+    openSheet('编辑档案与目标', html, function (root) {
       var modeEl = root.querySelector('#pGoalMode');
       var genderEl = root.querySelector('#pGender');
       var actEl = root.querySelector('#pActivity');
@@ -2041,12 +2199,16 @@
         '<textarea class="input num" id="impText" rows="4" placeholder=\'{"schemaVersion": 1, ...}\'></textarea>' +
       '</div>' +
       '<div id="impPreview"></div>' +
-      '<div class="form-field"><label>导入模式（单事务原子写入，失败自动回滚）</label>' +
-        '<select class="input" id="impMode"><option value="overwrite">覆盖恢复（推荐，清空现有数据后写入）</option><option value="merge">按 ID 合并（保留 updatedAt 较新记录）</option></select>' +
+      '<div class="form-field"><label>导入模式</label>' +
+        '<input type="hidden" id="impMode" value="overwrite" />' +
+        '<div class="pill-group" data-pill-target="impMode">' +
+          '<button type="button" class="active" data-pval="overwrite">覆盖恢复</button>' +
+          '<button type="button" data-pval="merge">合并保留最新</button>' +
+        '</div>' +
       '</div>' +
       '<button type="button" class="btn btn-primary btn-block" id="btnConfirmImport" disabled style="opacity:0.45">确认导入</button>';
 
-    openSheet('JSON 备份导入预览与校验', html, function (root) {
+    openSheet('导入数据备份', html, function (root) {
       var fileEl = root.querySelector('#impFile');
       var ta = root.querySelector('#impText');
       var prev = root.querySelector('#impPreview');
@@ -2113,14 +2275,23 @@
       '<div class="form-grid">' +
         '<div class="form-field"><label>入睡日期</label><input class="input num" id="esBedDate" type="date" value="' + escapeHtml(resolved.bedDate) + '" /></div>' +
         '<div class="form-field"><label>入睡时间</label><input class="input num" id="esBed" type="time" value="' + escapeHtml(sleepRec.bedTime) + '" /></div>' +
-        '<div class="form-field"><label>起床日期（归属日）</label><input class="input num" id="esWakeDate" type="date" value="' + escapeHtml(resolved.wakeDate) + '" /></div>' +
+        '<div class="form-field"><label>起床日期</label><input class="input num" id="esWakeDate" type="date" value="' + escapeHtml(resolved.wakeDate) + '" /></div>' +
         '<div class="form-field"><label>起床时间</label><input class="input num" id="esWake" type="time" value="' + escapeHtml(sleepRec.wakeTime) + '" /></div>' +
-        '<div class="form-field"><label>睡眠类型</label><select class="input" id="esMain"><option value="main"' + (sleepRec.isMain ? ' selected' : '') + '>主睡眠</option><option value="nap"' + (!sleepRec.isMain ? ' selected' : '') + '>午休 / 小睡</option></select></div>' +
-        '<div class="form-field"><label>睡眠质量（1~5分）</label><select class="input" id="esQuality">' +
-          [5, 4, 3, 2, 1].map(function (q) {
-            return '<option value="' + q + '"' + (sleepRec.quality === q ? ' selected' : '') + '>' + q + ' 分</option>';
-          }).join('') +
-        '</select></div>' +
+        '<div class="form-field full"><label>睡眠类型</label>' +
+          '<input type="hidden" id="esMain" value="' + (sleepRec.isMain ? 'main' : 'nap') + '" />' +
+          '<div class="pill-group" data-pill-target="esMain">' +
+            '<button type="button" class="' + (sleepRec.isMain ? 'active' : '') + '" data-pval="main">主睡眠</button>' +
+            '<button type="button" class="' + (!sleepRec.isMain ? 'active' : '') + '" data-pval="nap">午休小睡</button>' +
+          '</div>' +
+        '</div>' +
+        '<div class="form-field full"><label>睡眠质量</label>' +
+          '<input type="hidden" id="esQuality" value="' + escapeHtml(sleepRec.quality || 4) + '" />' +
+          '<div class="pill-group" data-pill-target="esQuality">' +
+            [5, 4, 3, 2, 1].map(function (q) {
+              return '<button type="button" class="' + (sleepRec.quality === q ? 'active' : '') + '" data-pval="' + q + '">' + q + ' 分</button>';
+            }).join('') +
+          '</div>' +
+        '</div>' +
       '</div>' +
       '<div id="esDurPreview"></div>' +
       '<div class="form-field"><label>状态标签</label>' +
@@ -2130,9 +2301,12 @@
           }).join('') +
         '</div>' +
       '</div>' +
-      '<button type="button" class="btn btn-primary btn-block" id="btnSaveSleepEdit">保存睡眠修改</button>';
+      '<div class="row-gap">' +
+        '<button type="button" class="btn btn-danger" id="btnDelSleepInSheet">删除记录</button>' +
+        '<button type="button" class="btn btn-primary" style="flex:1" id="btnSaveSleepEdit">保存修改</button>' +
+      '</div>';
 
-    openSheet('编辑睡眠记录', html, function (root) {
+    openSheet('编辑睡眠', html, function (root) {
       var esBedD = root.querySelector('#esBedDate');
       var esBedT = root.querySelector('#esBed');
       var esWakeD = root.querySelector('#esWakeDate');
@@ -2144,7 +2318,7 @@
         if (!d) {
           esPrev.innerHTML = '<div class="alert-box alert-rose">时间段无效：起床日期时间须晚于入睡，且总时长小于 24 小时</div>';
         } else {
-          esPrev.innerHTML = '<div class="alert-box alert-teal num">睡眠时长：<strong>' + formatDuration(d) + '</strong> · 归属起床日 ' + escapeHtml(esWakeD.value) + '</div>';
+          esPrev.innerHTML = '<div class="alert-box alert-teal num">睡眠时长：<strong>' + formatDuration(d) + '</strong> · 归起床日 ' + escapeHtml(esWakeD.value) + '</div>';
         }
       }
 
@@ -2162,6 +2336,12 @@
           if (idx === -1) curTags.push(tg);
           else curTags.splice(idx, 1);
         });
+      });
+
+      root.querySelector('#btnDelSleepInSheet').addEventListener('click', function () {
+        DB.deleteRecord(dbConn, 'sleepLogs', sleepRec.id)
+          .then(function () { closeSheet(); return reloadFromDB(); })
+          .then(function () { showToast('已删除睡眠记录'); });
       });
 
       root.querySelector('#btnSaveSleepEdit').addEventListener('click', function () {
@@ -2201,6 +2381,8 @@
   // MAIN RENDER & EVENT BINDING
   // =========================================================================
   function bindTabEvents() {
+    bindPillGroups(mainView);
+
     var toggleBtn = document.getElementById('btnToggleComplete');
     if (toggleBtn) {
       toggleBtn.addEventListener('click', function () { toggleDietComplete(ui.activeDate); });
@@ -2442,8 +2624,19 @@
       });
     }
 
+    mainView.querySelectorAll('[data-jump-body-date]').forEach(function (row) {
+      row.addEventListener('click', function (e) {
+        if (e.target && e.target.closest('[data-del-body]')) return;
+        ui.activeDate = row.dataset.jumpBodyDate;
+        render();
+        if (mainView) mainView.scrollTop = 0;
+        showToast('已切换至 ' + ui.activeDate);
+      });
+    });
+
     mainView.querySelectorAll('[data-del-body]').forEach(function (btn) {
-      btn.addEventListener('click', function () {
+      btn.addEventListener('click', function (e) {
+        e.stopPropagation();
         DB.deleteRecord(dbConn, 'bodyLogs', btn.dataset.delBody)
           .then(reloadFromDB)
           .then(function () { showToast('已删除身体记录'); });
@@ -2806,11 +2999,11 @@
     var metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) metaTheme.setAttribute('content', next === 'light' ? '#f6faf8' : '#0b0e14');
     if (themeToggleBtn) {
-      themeToggleBtn.textContent = next === 'light' ? '☾' : '☀';
-      themeToggleBtn.title = next === 'light' ? '切换为深色护眼模式' : '切换为清新浅色模式';
+      themeToggleBtn.innerHTML = next === 'light' ? ICONS.moon : ICONS.sun;
+      themeToggleBtn.title = next === 'light' ? '切换深色模式' : '切换浅色模式';
     }
     if (showFeedback) {
-      showToast(next === 'light' ? '已切换为清新浅色模式' : '已切换为深色模式');
+      showToast(next === 'light' ? '已切换浅色模式' : '已切换深色模式');
     }
   }
   applyTheme(getCurrentTheme(), false);
@@ -2824,6 +3017,38 @@
   sheet.addEventListener('click', function (e) {
     if (e.target === sheet) closeSheet();
   });
+
+  // Swipe-down gesture on bottom sheet grabber / header to dismiss single-handedly
+  var sheetDragEl = document.getElementById('sheetDragHandle');
+  var sheetCardEl = sheet.querySelector('.sheet-inner');
+  if (sheetDragEl && sheetCardEl) {
+    var dragStartY = null;
+    var dragDeltaY = 0;
+    sheetDragEl.addEventListener('touchstart', function (e) {
+      if (!e.touches || e.touches.length !== 1) return;
+      dragStartY = e.touches[0].clientY;
+      dragDeltaY = 0;
+      sheetCardEl.style.transition = 'none';
+    }, { passive: true });
+    sheetDragEl.addEventListener('touchmove', function (e) {
+      if (dragStartY === null || !e.touches || e.touches.length !== 1) return;
+      dragDeltaY = Math.max(0, e.touches[0].clientY - dragStartY);
+      if (dragDeltaY > 0) {
+        sheetCardEl.style.transform = 'translateY(' + dragDeltaY + 'px)';
+      }
+    }, { passive: true });
+    function finishSheetDrag() {
+      if (dragStartY === null) return;
+      sheetCardEl.style.transition = '';
+      sheetCardEl.style.transform = '';
+      var shouldClose = dragDeltaY > 65;
+      dragStartY = null;
+      dragDeltaY = 0;
+      if (shouldClose) closeSheet();
+    }
+    sheetDragEl.addEventListener('touchend', finishSheetDrag);
+    sheetDragEl.addEventListener('touchcancel', finishSheetDrag);
+  }
 
   // Bootstrap IndexedDB + Persistence
   DB.openDB()

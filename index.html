@@ -31,7 +31,6 @@
       <div class="brand-wrap">
         <span class="brand-dot" aria-hidden="true"></span>
         <span class="brand-title">FitPulse</span>
-        <span class="demo-pill" id="pwaBadge">离线 PWA</span>
       </div>
       <div class="top-actions">
         <div class="date-nav" id="dateNavBar" aria-label="业务日期切换">
@@ -43,7 +42,7 @@
           <button type="button" id="btnNextDate" title="后一天" aria-label="后一天">›</button>
           <button type="button" class="date-today-btn" id="btnBackToday" style="display:none" title="回到今日">回今日</button>
         </div>
-        <button type="button" class="theme-toggle-btn" id="btnThemeToggle" title="切换浅色/深色模式" aria-label="切换浅色或深色模式">☀</button>
+        <button type="button" class="theme-toggle-btn" id="btnThemeToggle" title="切换浅色/深色模式" aria-label="切换浅色或深色模式"></button>
       </div>
     </header>
 
@@ -51,23 +50,33 @@
 
     <nav class="tab-bar" id="mainTabBar" aria-label="主导航">
       <button type="button" class="tab-btn active" data-tab="today">
-        <span class="tab-icon" aria-hidden="true">◉</span>
+        <span class="tab-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>
+        </span>
         <span>今日</span>
       </button>
       <button type="button" class="tab-btn" data-tab="diet">
-        <span class="tab-icon" aria-hidden="true">◫</span>
+        <span class="tab-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11h16a1 1 0 0 1 1 1v.5a7.5 7.5 0 0 1-15 0V12a1 1 0 0 1 1-1z"/><path d="M8 7c0-1.5 1.5-2.5 1.5-4"/><path d="M13 7c0-1.5 1.5-2.5 1.5-4"/></svg>
+        </span>
         <span>饮食</span>
       </button>
       <button type="button" class="tab-btn" data-tab="workout">
-        <span class="tab-icon" aria-hidden="true">⚡</span>
+        <span class="tab-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 6.5v11"/><path d="M17.5 6.5v11"/><path d="M3 8.5v7"/><path d="M21 8.5v7"/><path d="M6.5 12h11"/></svg>
+        </span>
         <span>训练</span>
       </button>
       <button type="button" class="tab-btn" data-tab="records">
-        <span class="tab-icon" aria-hidden="true">☾</span>
+        <span class="tab-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg>
+        </span>
         <span>记录</span>
       </button>
       <button type="button" class="tab-btn" data-tab="cycle">
-        <span class="tab-icon" aria-hidden="true">◷</span>
+        <span class="tab-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19h16"/><rect x="6" y="11" width="3" height="8" rx="1"/><rect x="11" y="7" width="3" height="12" rx="1"/><rect x="16" y="13" width="3" height="6" rx="1"/></svg>
+        </span>
         <span>周期</span>
       </button>
     </nav>
@@ -76,9 +85,12 @@
   <!-- Reusable Bottom Sheet Modal -->
   <dialog class="sheet" id="appSheet">
     <div class="sheet-inner">
+      <div class="sheet-grabber-wrap" id="sheetDragHandle"><div class="sheet-grabber" aria-hidden="true"></div></div>
       <div class="sheet-header">
         <h3 id="sheetTitle">操作</h3>
-        <button type="button" class="sheet-close" id="sheetCloseBtn" aria-label="关闭">✕</button>
+        <button type="button" class="sheet-close" id="sheetCloseBtn" aria-label="关闭">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
       </div>
       <div class="sheet-body" id="sheetBody"></div>
     </div>

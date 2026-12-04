@@ -511,6 +511,58 @@
     assertEqual(circDue.isDue, true);
   });
 
+  // UI refinement regression: concise labels, pill groups replace short selects,
+  // row-tap editing with in-sheet delete, SVG theme icon, swipe-to-close sheet.
+  function fetchTextSync(path) {
+    if (typeof XMLHttpRequest === 'undefined') return null;
+    try {
+      var xhr = new XMLHttpRequest();
+      xhr.open('GET', path + '?t=' + Date.now(), false);
+      xhr.send(null);
+      return xhr.status === 200 ? xhr.responseText : null;
+    } catch (_) { return null; }
+  }
+
+  test('UI refinement: pill groups, concise labels, row-tap edit + in-sheet delete', function () {
+    var appSrc = fetchTextSync('../js/app.js');
+    var htmlSrc = fetchTextSync('../index.html');
+    var swSrc = fetchTextSync('../sw.js');
+    if (appSrc === null || htmlSrc === null) return; // non-browser environment: skip static checks
+
+    // Short 2–5 option selects replaced with pill groups backed by hidden inputs
+    ['fMealType', 'fUnitMode', 'edMealType', 'edUnitMode', 'wsUni', 'wcIntensity', 'ceUni',
+      'inSleepMain', 'inSleepQuality', 'esMain', 'esQuality', 'pGoalMode', 'pGender', 'obGender', 'obGoal', 'impMode'
+    ].forEach(function (id) {
+      assertEqual(appSrc.indexOf('<select class="input" id="' + id + '"') === -1, true, 'select removed: ' + id);
+      assertEqual(appSrc.indexOf('data-pill-target="' + id + '"') !== -1, true, 'pill group present: ' + id);
+      assertEqual(appSrc.indexOf('type="hidden" id="' + id + '"') !== -1, true, 'hidden input present: ' + id);
+    });
+
+    // Concise record sub-tab names requested by user
+    assertEqual(appSrc.indexOf('>身体数据</button>') !== -1, true, 'sub-tab 身体数据');
+    assertEqual(appSrc.indexOf('>睡眠记录</button>') !== -1, true, 'sub-tab 睡眠记录');
+    assertEqual(appSrc.indexOf('身体维度与体重') === -1, true, 'old long label removed');
+    assertEqual(appSrc.indexOf('睡眠与作息</button>') === -1, true, 'old sleep label removed');
+
+    // Whole-row tap editing for diet/workout/sleep and delete moved into sheets
+    assertEqual(appSrc.indexOf('item-row item-row-tap" data-edit-workout=') !== -1, true, 'workout row tap');
+    assertEqual(appSrc.indexOf('item-row item-row-tap" data-edit-sleep=') !== -1, true, 'sleep row tap');
+    assertEqual(appSrc.indexOf('id="btnDelDietInSheet"') !== -1, true, 'diet delete in sheet');
+    assertEqual(appSrc.indexOf('id="btnDelSleepInSheet"') !== -1, true, 'sleep delete in sheet');
+    assertEqual(appSrc.indexOf('data-del-editing-workout') !== -1, true, 'workout delete in sheet');
+    assertEqual(appSrc.indexOf('id="btnEdQtyMinus"') !== -1 && appSrc.indexOf('id="btnFQtyPlus"') !== -1, true, 'qty steppers');
+
+    // SVG theme icon + swipe-down to close
+    assertEqual(appSrc.indexOf("themeToggleBtn.textContent = next === 'light' ? '☾' : '☀'") === -1, true, 'no text theme glyph');
+    assertEqual(appSrc.indexOf('ICONS.moon : ICONS.sun') !== -1, true, 'SVG theme icon');
+    assertEqual(appSrc.indexOf('dragDeltaY > 65') !== -1, true, 'swipe-to-close threshold');
+    assertEqual(htmlSrc.indexOf('id="sheetDragHandle"') !== -1, true, 'sheet grabber in html');
+    assertEqual(htmlSrc.indexOf('离线 PWA') === -1, true, 'PWA badge removed');
+    if (swSrc !== null) {
+      assertEqual(swSrc.indexOf("'fitpulse-v1-shell-16'") !== -1, true, 'sw cache bumped');
+    }
+  });
+
   function renderResults() {
     var passed = results.filter(function (r) { return r.pass; }).length;
     var failed = results.length - passed;
