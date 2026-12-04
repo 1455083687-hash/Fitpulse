@@ -1,10 +1,12 @@
-const CACHE_NAME = 'fitpulse-v1-shell-1';
+const CACHE_NAME = 'fitpulse-v1-shell-2';
 const SHELL_ASSETS = [
   './',
   './index.html',
   './styles.css',
   './manifest.webmanifest',
   './icons/icon.svg',
+  './icons/apple-touch-icon.png',
+  './icons/icon-512.png',
   './js/calc.js',
   './js/catalog.js',
   './js/db.js',
