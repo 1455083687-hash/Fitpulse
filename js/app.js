@@ -122,10 +122,25 @@
     });
   }
 
-  // Register Service Worker for offline PWA support
+  // Register Service Worker for offline PWA support + seamless auto-update on new versions
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+    var hadController = Boolean(navigator.serviceWorker.controller);
+    var swRefreshing = false;
+
+    navigator.serviceWorker.addEventListener('controllerchange', function () {
+      if (!hadController || swRefreshing) return;
+      swRefreshing = true;
+      window.location.reload();
+    });
+
     window.addEventListener('load', function () {
-      navigator.serviceWorker.register('./sw.js').catch(function () {
+      navigator.serviceWorker.register('./sw.js').then(function (reg) {
+        document.addEventListener('visibilitychange', function () {
+          if (document.visibilityState === 'visible') {
+            reg.update().catch(function () {});
+          }
+        });
+      }).catch(function () {
         // Ignore registration error in restricted preview contexts
       });
     });
