@@ -361,6 +361,60 @@
     }), null, 'non-standalone returns null');
   });
 
+  // 21. Expanded built-in food catalog integrity, Atwater consistency & realistic edible portions
+  test('expanded food catalog has 150+ unique foods, valid Atwater macros, and realistic chicken leg portions', function () {
+    var Cat = root.FitCatalog;
+    if (!Cat) return;
+    assertEqual(Cat.BUILTIN_FOODS.length >= 150, true, 'catalog expanded to 150+ foods');
+    assertEqual(Cat.FOOD_CATEGORIES.indexOf('家常菜') !== -1, true, 'includes 家常菜 category');
+
+    var seen = {};
+    var seenNames = {};
+    for (var i = 0; i < Cat.BUILTIN_FOODS.length; i++) {
+      var f = Cat.BUILTIN_FOODS[i];
+      if (seen[f.id]) throw new Error('Duplicate food id: ' + f.id);
+      seen[f.id] = true;
+      var normName = String(f.name || '').trim();
+      if (!normName) throw new Error('Empty food name for ' + f.id);
+      if (seenNames[normName]) throw new Error('Duplicate food name: ' + normName);
+      seenNames[normName] = true;
+      if (Cat.FOOD_CATEGORIES.indexOf(f.category) === -1) {
+        throw new Error('Unknown food category for ' + f.id + ': ' + f.category);
+      }
+      var macroSum = f.proteinPer100g + f.carbsPer100g + f.fatPer100g;
+      if (macroSum > 100.5) {
+        throw new Error('Macros exceed 100g/100g for ' + f.id + ': ' + macroSum);
+      }
+      var atwater = f.proteinPer100g * 4 + f.carbsPer100g * 4 + f.fatPer100g * 9;
+      var tol = Math.max(25, f.kcalPer100g * 0.25);
+      if (Math.abs(f.kcalPer100g - atwater) > tol) {
+        throw new Error('Atwater mismatch for ' + f.id + ': kcal=' + f.kcalPer100g + ', atwater=' + atwater.toFixed(1));
+      }
+      if (!(f.unitGrams > 0 && f.unitGrams <= 800)) {
+        throw new Error('Unrealistic unitGrams for ' + f.id + ': ' + f.unitGrams);
+      }
+    }
+
+    // Verify preset combos only reference existing built-in food IDs
+    for (var c = 0; c < Cat.PRESET_COMBOS.length; c++) {
+      var combo = Cat.PRESET_COMBOS[c];
+      for (var k = 0; k < combo.items.length; k++) {
+        if (!seen[combo.items[k].foodId]) {
+          throw new Error('Combo ' + combo.id + ' references missing foodId: ' + combo.items[k].foodId);
+        }
+      }
+    }
+
+    // Verify corrected chicken thigh & drumstick single-unit edible weights and protein
+    var thigh = Cat.BUILTIN_FOODS.find(function (x) { return x.id === 'food-chicken-thigh'; });
+    var drum = Cat.BUILTIN_FOODS.find(function (x) { return x.id === 'food-chicken-drumstick-cooked'; });
+    assertEqual(thigh.unitGrams, 80, 'skinless cooked chicken thigh 1 unit edible weight = 80g');
+    assertEqual(drum.unitGrams, 70, 'cooked drumstick 1 unit edible weight = 70g');
+    // 2 drumsticks = 140g edible -> ~32.3g protein (not 70g)
+    var twoDrumsProtein = Math.round(drum.proteinPer100g * (drum.unitGrams * 2 / 100) * 10) / 10;
+    assertEqual(twoDrumsProtein < 40 && twoDrumsProtein > 25, true, '2 drumsticks realistic protein: ' + twoDrumsProtein);
+  });
+
   function renderResults() {
     var passed = results.filter(function (r) { return r.pass; }).length;
     var failed = results.length - passed;

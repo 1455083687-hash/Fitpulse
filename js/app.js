@@ -465,8 +465,8 @@
             '</select>' +
           '</div>' +
           '<div class="form-field">' +
-            '<label>搜索食物（含生/熟）</label>' +
-            '<input class="input" id="fSearch" placeholder="如：鸡胸 / 牛肉 / 燕麦 / 麻辣烫" />' +
+            '<label>搜索食物（含生/熟与家常菜）</label>' +
+            '<input class="input" id="fSearch" placeholder="如：番茄炒蛋 / 鸡腿 / 牛肉面 / 拿铁" />' +
           '</div>' +
         '</div>' +
         '<div class="chip-row" id="fCatChips">' +
