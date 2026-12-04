@@ -1,0 +1,10 @@
+{
+  "name": "FitPulse 日常健身与作息记录仪",
+  "short_name": "FitPulse",
+  "description": "个人离线健身、饮食、睡眠与7天周期复盘监控记录仪",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#0b0e14",
+  "theme_color": "#0b0e14",
+  "orientation": "portrait"
+}

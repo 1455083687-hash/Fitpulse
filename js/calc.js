@@ -1,0 +1,556 @@
+/**
+ * Core pure calculation engine for Fitness & Routine Monitor (V1 PRD).
+ * Works in both browser (window.FitCalc) and CommonJS environments.
+ */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) {
+    module.exports = factory();
+  } else {
+    root.FitCalc = factory();
+  }
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  var GOAL_DEFAULTS = {
+    fat_loss: {
+      label: '减脂',
+      kcalDelta: -400,
+      minDelta: -600,
+      maxDelta: -200,
+      proteinPerKg: 2.0,
+      fatPerKg: 0.8
+    },
+    muscle_gain: {
+      label: '增肌',
+      kcalDelta: 250,
+      minDelta: 150,
+      maxDelta: 400,
+      proteinPerKg: 1.8,
+      fatPerKg: 0.9
+    },
+    maintain: {
+      label: '维持',
+      kcalDelta: 0,
+      minDelta: -100,
+      maxDelta: 100,
+      proteinPerKg: 1.6,
+      fatPerKg: 0.9
+    }
+  };
+
+  var ACTIVITY_LEVELS = [
+    { value: 1.2, label: '久坐办公', desc: '日常走动较少（不含训练）' },
+    { value: 1.3, label: '轻度日常', desc: '日均 5,000~7,500 步（不含训练）' },
+    { value: 1.4, label: '中度体力', desc: '日均 7,500~10,000 步/较多站立' },
+    { value: 1.5, label: '高体力日常', desc: '全天站立或体力工作' }
+  ];
+
+  function round1(n) {
+    return Math.round(n * 10) / 10;
+  }
+
+  function round0(n) {
+    return Math.round(n);
+  }
+
+  /**
+   * Parse YYYY-MM-DD as local Date at noon to avoid DST / timezone shift issues.
+   */
+  function parseDateStr(dateStr) {
+    var parts = String(dateStr).split('-').map(Number);
+    return new Date(parts[0], parts[1] - 1, parts[2], 12, 0, 0, 0);
+  }
+
+  function formatDateStr(dateObj) {
+    var y = dateObj.getFullYear();
+    var m = String(dateObj.getMonth() + 1).padStart(2, '0');
+    var d = String(dateObj.getDate()).padStart(2, '0');
+    return y + '-' + m + '-' + d;
+  }
+
+  function addDays(dateStr, delta) {
+    var d = parseDateStr(dateStr);
+    d.setDate(d.getDate() + delta);
+    return formatDateStr(d);
+  }
+
+  function diffDays(startStr, endStr) {
+    var a = parseDateStr(startStr);
+    var b = parseDateStr(endStr);
+    return Math.round((b.getTime() - a.getTime()) / 86400000);
+  }
+
+  /**
+   * Effective profile snapshot for a given business date (YYYY-MM-DD).
+   */
+  function getEffectiveProfile(dateStr, profileSnapshots) {
+    if (!profileSnapshots || profileSnapshots.length === 0) return null;
+    var sorted = profileSnapshots.slice().sort(function (a, b) {
+      if (a.effectiveDate !== b.effectiveDate) {
+        return a.effectiveDate < b.effectiveDate ? -1 : 1;
+      }
+      return (a.updatedAt || '') < (b.updatedAt || '') ? -1 : 1;
+    });
+    var chosen = sorted[0];
+    for (var i = 0; i < sorted.length; i++) {
+      if (sorted[i].effectiveDate <= dateStr) {
+        chosen = sorted[i];
+      }
+    }
+    return chosen;
+  }
+
+  /**
+   * Effective weight (kg): latest recorded weight on or before dateStr, fallback to initialWeightKg.
+   */
+  function getEffectiveWeight(dateStr, bodyLogs, initialWeightKg) {
+    if (!bodyLogs || bodyLogs.length === 0) return initialWeightKg;
+    var candidates = bodyLogs.filter(function (log) {
+      return log.date <= dateStr && typeof log.weightKg === 'number' && !isNaN(log.weightKg);
+    });
+    if (candidates.length === 0) return initialWeightKg;
+    candidates.sort(function (a, b) {
+      if (a.date !== b.date) return a.date < b.date ? 1 : -1;
+      return (a.updatedAt || '') < (b.updatedAt || '') ? 1 : -1;
+    });
+    return candidates[0].weightKg;
+  }
+
+  /**
+   * Mifflin-St Jeor BMR
+   */
+  function calculateBMR(profile, effectiveWeightKg) {
+    var base = 10 * effectiveWeightKg + 6.25 * profile.heightCm - 5 * profile.age;
+    return round0(profile.gender === 'female' ? base - 161 : base + 5);
+  }
+
+  /**
+   * TDEE = BMR * NEAT activityFactor + netExerciseKcal
+   */
+  function calculateTDEE(bmr, activityFactor, netExerciseKcal) {
+    return round0(bmr * activityFactor + (netExerciseKcal || 0));
+  }
+
+  /**
+   * Validate that protein*4 + fat*9 <= targetKcal
+   */
+  function validateMacroTargets(targetKcal, proteinG, fatG) {
+    var pfKcal = round0(proteinG * 4 + fatG * 9);
+    if (pfKcal > targetKcal) {
+      var excess = pfKcal - targetKcal;
+      return {
+        valid: false,
+        excessKcal: excess,
+        pfKcal: pfKcal,
+        message: '蛋白质与脂肪热量合计（' + pfKcal + ' kcal）超出每日热量目标 ' + excess + ' kcal，请调高热量目标或下调蛋白质/脂肪目标。'
+      };
+    }
+    return {
+      valid: true,
+      excessKcal: 0,
+      pfKcal: pfKcal,
+      carbsG: round0((targetKcal - pfKcal) / 4)
+    };
+  }
+
+  /**
+   * Compute daily targets for a given profile snapshot, effective weight, and net exercise kcal.
+   */
+  function calculateDailyTargets(profile, effectiveWeightKg, netExerciseKcal) {
+    var defaults = GOAL_DEFAULTS[profile.goalMode] || GOAL_DEFAULTS.maintain;
+    var bmr = calculateBMR(profile, effectiveWeightKg);
+    var tdee = calculateTDEE(bmr, profile.activityFactor, netExerciseKcal);
+    var delta = typeof profile.customKcalDelta === 'number' ? profile.customKcalDelta : defaults.kcalDelta;
+    var targetKcal = round0(tdee + delta);
+    var lowKcalWarning = targetKcal < round0(bmr * 0.85);
+
+    var proteinG = typeof profile.customProteinG === 'number'
+      ? round0(profile.customProteinG)
+      : round0(effectiveWeightKg * defaults.proteinPerKg);
+    var fatG = typeof profile.customFatG === 'number'
+      ? round0(profile.customFatG)
+      : round0(effectiveWeightKg * defaults.fatPerKg);
+
+    var carbsG = Math.max(0, round0((targetKcal - proteinG * 4 - fatG * 9) / 4));
+
+    return {
+      bmr: bmr,
+      tdee: tdee,
+      targetKcal: targetKcal,
+      proteinG: proteinG,
+      fatG: fatG,
+      carbsG: carbsG,
+      lowKcalWarning: lowKcalWarning
+    };
+  }
+
+  /**
+   * Net cardio exercise calories: max(0, MET - 1) * weightKg * (minutes / 60)
+   */
+  function calculateCardioNetKcal(met, weightKg, durationMin) {
+    if (!durationMin || durationMin <= 0 || !weightKg || weightKg <= 0) return 0;
+    var netMet = Math.max(0, met - 1);
+    return round0(netMet * weightKg * (durationMin / 60));
+  }
+
+  /**
+   * Net strength exercise calories (conservative MET = 3.5 -> net 2.5).
+   * If durationMin is omitted/0, estimate effective duration as totalSets * 2.5 min.
+   */
+  function calculateStrengthNetKcal(weightKg, durationMin, totalSets) {
+    if (!weightKg || weightKg <= 0) return 0;
+    var effMin = durationMin && durationMin > 0 ? durationMin : (totalSets || 0) * 2.5;
+    if (effMin <= 0) return 0;
+    return round0(2.5 * weightKg * (effMin / 60));
+  }
+
+  /**
+   * Strength total volume: sum(weightKg * reps) * (isUnilateral ? 2 : 1)
+   */
+  function calculateStrengthVolume(sets, isUnilateral) {
+    if (!sets || sets.length === 0) return 0;
+    var sum = 0;
+    for (var i = 0; i < sets.length; i++) {
+      var w = Number(sets[i].weightKg) || 0;
+      var r = Number(sets[i].reps) || 0;
+      if (w > 0 && r > 0) {
+        sum += w * r;
+      }
+    }
+    return round1(isUnilateral ? sum * 2 : sum);
+  }
+
+  /**
+   * Workout effective net kcal (respects manual override).
+   */
+  function getWorkoutNetKcal(workout, effectiveWeightKg) {
+    if (typeof workout.manualNetKcal === 'number' && !isNaN(workout.manualNetKcal) && workout.manualNetKcal >= 0) {
+      return round0(workout.manualNetKcal);
+    }
+    if (workout.type === 'cardio') {
+      return calculateCardioNetKcal(workout.met || 6, effectiveWeightKg, workout.durationMin || 0);
+    }
+    var setsCount = (workout.sets || []).length;
+    return calculateStrengthNetKcal(effectiveWeightKg, workout.durationMin || 0, setsCount);
+  }
+
+  /**
+   * Parse HH:MM to minutes from 00:00 (0..1439).
+   */
+  function parseTimeToMin(hhmm) {
+    if (!hhmm || typeof hhmm !== 'string') return null;
+    var m = /^(\d{1,2}):(\d{2})$/.exec(hhmm.trim());
+    if (!m) return null;
+    var h = Number(m[1]);
+    var min = Number(m[2]);
+    if (h < 0 || h > 23 || min < 0 || min > 59) return null;
+    return h * 60 + min;
+  }
+
+  /**
+   * Sleep duration in minutes (supports cross-midnight).
+   * Returns null if invalid (<= 0 or > 1440).
+   */
+  function calculateSleepDurationMin(bedTime, wakeTime) {
+    var b = parseTimeToMin(bedTime);
+    var w = parseTimeToMin(wakeTime);
+    if (b === null || w === null) return null;
+    var diff = w - b;
+    if (diff <= 0) diff += 1440;
+    if (diff <= 0 || diff > 1440) return null;
+    return diff;
+  }
+
+  /**
+   * Sleep regularity using Mean Absolute Deviation (MAD) of main sleep bedtimes relative to 00:00.
+   * Times >= 12:00 are mapped to negative offset (e.g., 23:30 => -30), times < 12:00 to positive (00:30 => +30).
+   */
+  function calculateSleepRegularity(mainBedTimes) {
+    var offsets = [];
+    for (var i = 0; i < (mainBedTimes || []).length; i++) {
+      var m = parseTimeToMin(mainBedTimes[i]);
+      if (m !== null) {
+        offsets.push(m >= 720 ? m - 1440 : m);
+      }
+    }
+    if (offsets.length < 2) {
+      return { status: 'insufficient', label: '样本不足', madMin: null, count: offsets.length };
+    }
+    var mean = offsets.reduce(function (a, b) { return a + b; }, 0) / offsets.length;
+    var mad = offsets.reduce(function (a, b) { return a + Math.abs(b - mean); }, 0) / offsets.length;
+    var madMin = round0(mad);
+    var status = madMin <= 30 ? 'regular' : madMin <= 60 ? 'moderate' : 'irregular';
+    var label = status === 'regular' ? '规律' : status === 'moderate' ? '一般' : '波动较大';
+    return { status: status, label: label, madMin: madMin, count: offsets.length };
+  }
+
+  /**
+   * Get 7-day cycle range [startDate, endDate] containing anchorDateStr.
+   * mode: 'natural_week' (Mon..Sun) or 'custom_7d' (from customStartDate).
+   */
+  function getCycleRange(anchorDateStr, mode, customStartDate) {
+    if (mode === 'custom_7d' && customStartDate) {
+      var offset = diffDays(customStartDate, anchorDateStr);
+      var cycleIndex = Math.floor(offset / 7);
+      var start = addDays(customStartDate, cycleIndex * 7);
+      return { startDate: start, endDate: addDays(start, 6), mode: 'custom_7d' };
+    }
+    var d = parseDateStr(anchorDateStr);
+    var jsDay = d.getDay(); // 0=Sun, 1=Mon..6=Sat
+    var daysSinceMon = jsDay === 0 ? 6 : jsDay - 1;
+    var monday = addDays(anchorDateStr, -daysSinceMon);
+    return { startDate: monday, endDate: addDays(monday, 6), mode: 'natural_week' };
+  }
+
+  /**
+   * Summarize a single day's metrics.
+   */
+  function summarizeDay(dateStr, state) {
+    var profile = getEffectiveProfile(dateStr, state.profileSnapshots);
+    var effectiveWeightKg = getEffectiveWeight(dateStr, state.bodyLogs, profile.initialWeightKg);
+
+    var dayMeals = state.dietLogs.filter(function (x) { return x.date === dateStr; });
+    var intakeKcal = 0;
+    var proteinG = 0;
+    var carbsG = 0;
+    var fatG = 0;
+    for (var i = 0; i < dayMeals.length; i++) {
+      intakeKcal += dayMeals[i].kcal;
+      proteinG += dayMeals[i].proteinG;
+      carbsG += dayMeals[i].carbsG;
+      fatG += dayMeals[i].fatG;
+    }
+
+    var dayWorkouts = state.workoutLogs.filter(function (x) { return x.date === dateStr; });
+    var netExerciseKcal = 0;
+    var strengthVolumeKg = 0;
+    for (var j = 0; j < dayWorkouts.length; j++) {
+      netExerciseKcal += getWorkoutNetKcal(dayWorkouts[j], effectiveWeightKg);
+      if (dayWorkouts[j].type === 'strength') {
+        strengthVolumeKg += calculateStrengthVolume(dayWorkouts[j].sets, dayWorkouts[j].isUnilateral);
+      }
+    }
+
+    var targets = calculateDailyTargets(profile, effectiveWeightKg, netExerciseKcal);
+    var completionRec = state.dietCompletions.find(function (c) { return c.date === dateStr; });
+    var isDietComplete = Boolean(completionRec && completionRec.isComplete);
+    var hasDietLogs = dayMeals.length > 0;
+    var netBalanceKcal = round0(intakeKcal - targets.tdee);
+    var proteinMet = isDietComplete && proteinG >= targets.proteinG * 0.9;
+
+    var daySleeps = state.sleepLogs.filter(function (x) { return x.date === dateStr; });
+    var totalSleepMin = 0;
+    var mainSleep = null;
+    for (var k = 0; k < daySleeps.length; k++) {
+      var dur = calculateSleepDurationMin(daySleeps[k].bedTime, daySleeps[k].wakeTime);
+      if (dur) totalSleepMin += dur;
+      if (daySleeps[k].isMain) mainSleep = daySleeps[k];
+    }
+
+    var dayBody = state.bodyLogs.find(function (b) { return b.date === dateStr; }) || null;
+
+    return {
+      date: dateStr,
+      profile: profile,
+      effectiveWeightKg: effectiveWeightKg,
+      intakeKcal: round0(intakeKcal),
+      proteinG: round1(proteinG),
+      carbsG: round1(carbsG),
+      fatG: round1(fatG),
+      hasDietLogs: hasDietLogs,
+      isDietComplete: isDietComplete,
+      proteinMet: proteinMet,
+      netExerciseKcal: round0(netExerciseKcal),
+      strengthVolumeKg: round1(strengthVolumeKg),
+      workoutCount: dayWorkouts.length,
+      targets: targets,
+      netBalanceKcal: netBalanceKcal,
+      totalSleepMin: totalSleepMin,
+      mainSleep: mainSleep,
+      bodyLog: dayBody
+    };
+  }
+
+  /**
+   * Summarize a 7-day cycle with strict missing-value handling per PRD.
+   */
+  function summarizeCycle(startDate, endDate, todayStr, state) {
+    var dates = [];
+    for (var i = 0; i < 7; i++) {
+      dates.push(addDays(startDate, i));
+    }
+
+    var isInProgress = todayStr >= startDate && todayStr <= endDate;
+    var elapsedDays = isInProgress ? diffDays(startDate, todayStr) + 1 : (todayStr > endDate ? 7 : 0);
+
+    var dailySummaries = dates.map(function (d) { return summarizeDay(d, state); });
+
+    // Diet stats: ONLY completed days enter formal statistics
+    var completedDietDays = dailySummaries.filter(function (d) { return d.isDietComplete; });
+    var incompleteWithLogsDays = dailySummaries.filter(function (d) { return d.hasDietLogs && !d.isDietComplete; });
+
+    var totalCompletedIntake = 0;
+    var totalCompletedNetBalance = 0;
+    var proteinMetDays = 0;
+    for (var a = 0; a < completedDietDays.length; a++) {
+      totalCompletedIntake += completedDietDays[a].intakeKcal;
+      totalCompletedNetBalance += completedDietDays[a].netBalanceKcal;
+      if (completedDietDays[a].proteinMet) proteinMetDays++;
+    }
+
+    var avgIntakeKcal = completedDietDays.length > 0 ? round0(totalCompletedIntake / completedDietDays.length) : null;
+    var cumulativeNetBalanceKcal = completedDietDays.length > 0 ? round0(totalCompletedNetBalance) : null;
+
+    // Weight & body fat averages (denominator = actual logged days)
+    var weightVals = [];
+    var bodyFatVals = [];
+    var latestCircumferences = {};
+    var circKeys = ['waistCm', 'chestCm', 'hipCm', 'armCm', 'thighCm'];
+
+    for (var b = 0; b < dailySummaries.length; b++) {
+      var bl = dailySummaries[b].bodyLog;
+      if (!bl) continue;
+      if (typeof bl.weightKg === 'number' && !isNaN(bl.weightKg)) weightVals.push(bl.weightKg);
+      if (typeof bl.bodyFatPct === 'number' && !isNaN(bl.bodyFatPct)) bodyFatVals.push(bl.bodyFatPct);
+      for (var c = 0; c < circKeys.length; c++) {
+        var key = circKeys[c];
+        if (typeof bl[key] === 'number' && !isNaN(bl[key])) {
+          latestCircumferences[key] = bl[key];
+        }
+      }
+    }
+
+    var avgWeightKg = weightVals.length > 0
+      ? round1(weightVals.reduce(function (x, y) { return x + y; }, 0) / weightVals.length)
+      : null;
+    var avgBodyFatPct = bodyFatVals.length > 0
+      ? round1(bodyFatVals.reduce(function (x, y) { return x + y; }, 0) / bodyFatVals.length)
+      : null;
+
+    // Workout stats
+    var workoutDays = 0;
+    var totalNetExerciseKcal = 0;
+    var totalStrengthVolumeKg = 0;
+    for (var w = 0; w < dailySummaries.length; w++) {
+      if (dailySummaries[w].workoutCount > 0) workoutDays++;
+      totalNetExerciseKcal += dailySummaries[w].netExerciseKcal;
+      totalStrengthVolumeKg += dailySummaries[w].strengthVolumeKg;
+    }
+
+    // Sleep stats
+    var sleepDays = dailySummaries.filter(function (d) { return d.totalSleepMin > 0; });
+    var avgSleepMin = sleepDays.length > 0
+      ? round0(sleepDays.reduce(function (acc, d) { return acc + d.totalSleepMin; }, 0) / sleepDays.length)
+      : null;
+    var mainBedTimes = dailySummaries
+      .filter(function (d) { return d.mainSleep && d.mainSleep.bedTime; })
+      .map(function (d) { return d.mainSleep.bedTime; });
+    var sleepRegularity = calculateSleepRegularity(mainBedTimes);
+
+    return {
+      startDate: startDate,
+      endDate: endDate,
+      isInProgress: isInProgress,
+      elapsedDays: elapsedDays,
+      dailySummaries: dailySummaries,
+      dietCompleteCount: completedDietDays.length,
+      dietIncompleteCount: incompleteWithLogsDays.length,
+      avgIntakeKcal: avgIntakeKcal,
+      cumulativeNetBalanceKcal: cumulativeNetBalanceKcal,
+      proteinMetDays: proteinMetDays,
+      weightLoggedDays: weightVals.length,
+      avgWeightKg: avgWeightKg,
+      bodyFatLoggedDays: bodyFatVals.length,
+      avgBodyFatPct: avgBodyFatPct,
+      latestCircumferences: latestCircumferences,
+      workoutDays: workoutDays,
+      totalNetExerciseKcal: round0(totalNetExerciseKcal),
+      totalStrengthVolumeKg: round1(totalStrengthVolumeKg),
+      sleepLoggedNights: sleepDays.length,
+      avgSleepMin: avgSleepMin,
+      sleepRegularity: sleepRegularity
+    };
+  }
+
+  /**
+   * Validate JSON backup payload structure (schemaVersion, required tables, id & updatedAt).
+   */
+  function validateBackupPayload(payload, currentSchemaVersion) {
+    var curVer = currentSchemaVersion || 1;
+    if (!payload || typeof payload !== 'object') {
+      return { valid: false, error: '文件格式无效：不是合法的 JSON 对象。' };
+    }
+    if (typeof payload.schemaVersion !== 'number') {
+      return { valid: false, error: '缺少 schemaVersion 字段。' };
+    }
+    if (payload.schemaVersion > curVer) {
+      return { valid: false, error: '备份版本（v' + payload.schemaVersion + '）高于当前应用版本（v' + curVer + '），请先升级应用。' };
+    }
+    var requiredTables = ['profileSnapshots', 'dietLogs', 'dietCompletions', 'workoutLogs', 'bodyLogs', 'sleepLogs'];
+    for (var i = 0; i < requiredTables.length; i++) {
+      var tbl = requiredTables[i];
+      if (!Array.isArray(payload[tbl])) {
+        return { valid: false, error: '缺少必要数据表：' + tbl };
+      }
+      for (var j = 0; j < payload[tbl].length; j++) {
+        var rec = payload[tbl][j];
+        if (!rec || typeof rec.id !== 'string' || !rec.id || typeof rec.updatedAt !== 'string' || !rec.updatedAt) {
+          return { valid: false, error: '数据表 ' + tbl + ' 存在缺少 id 或 updatedAt 的记录。' };
+        }
+      }
+    }
+    return {
+      valid: true,
+      counts: {
+        dietLogs: payload.dietLogs.length,
+        workoutLogs: payload.workoutLogs.length,
+        bodyLogs: payload.bodyLogs.length,
+        sleepLogs: payload.sleepLogs.length
+      }
+    };
+  }
+
+  /**
+   * Merge records by globally unique id, keeping the one with newer updatedAt.
+   */
+  function mergeTableById(existingList, incomingList) {
+    var map = {};
+    for (var i = 0; i < existingList.length; i++) {
+      map[existingList[i].id] = existingList[i];
+    }
+    for (var j = 0; j < incomingList.length; j++) {
+      var inc = incomingList[j];
+      var cur = map[inc.id];
+      if (!cur || (inc.updatedAt || '') > (cur.updatedAt || '')) {
+        map[inc.id] = inc;
+      }
+    }
+    return Object.keys(map).map(function (k) { return map[k]; });
+  }
+
+  return {
+    GOAL_DEFAULTS: GOAL_DEFAULTS,
+    ACTIVITY_LEVELS: ACTIVITY_LEVELS,
+    parseDateStr: parseDateStr,
+    formatDateStr: formatDateStr,
+    addDays: addDays,
+    diffDays: diffDays,
+    getEffectiveProfile: getEffectiveProfile,
+    getEffectiveWeight: getEffectiveWeight,
+    calculateBMR: calculateBMR,
+    calculateTDEE: calculateTDEE,
+    validateMacroTargets: validateMacroTargets,
+    calculateDailyTargets: calculateDailyTargets,
+    calculateCardioNetKcal: calculateCardioNetKcal,
+    calculateStrengthNetKcal: calculateStrengthNetKcal,
+    calculateStrengthVolume: calculateStrengthVolume,
+    getWorkoutNetKcal: getWorkoutNetKcal,
+    calculateSleepDurationMin: calculateSleepDurationMin,
+    calculateSleepRegularity: calculateSleepRegularity,
+    getCycleRange: getCycleRange,
+    summarizeDay: summarizeDay,
+    summarizeCycle: summarizeCycle,
+    validateBackupPayload: validateBackupPayload,
+    mergeTableById: mergeTableById
+  };
+});

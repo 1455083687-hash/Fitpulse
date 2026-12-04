@@ -1,0 +1,166 @@
+/**
+ * Unit tests for FitPulse V1 core calculation engine (js/calc.js)
+ * Can run in any browser via tests/core.test.html (and also in Node if available).
+ */
+(function (root) {
+  'use strict';
+
+  var Calc = root.FitCalc || (typeof require === 'function' ? require('../js/calc.js') : null);
+  var Mock = root.FitMockData || null;
+
+  var results = [];
+
+  function assertEqual(actual, expected, msg) {
+    if (actual !== expected) {
+      throw new Error((msg || 'Assertion failed') + ' | expected: ' + JSON.stringify(expected) + ', got: ' + JSON.stringify(actual));
+    }
+  }
+
+  function test(name, fn) {
+    try {
+      fn();
+      results.push({ name: name, pass: true });
+    } catch (err) {
+      results.push({ name: name, pass: false, error: err.message || String(err) });
+    }
+  }
+
+  // 1. BMR (Mifflin-St Jeor)
+  test('calculateBMR computes male and female formulas accurately', function () {
+    assertEqual(Calc.calculateBMR({ gender: 'male', age: 26, heightCm: 176 }, 75), 1725, 'male BMR');
+    assertEqual(Calc.calculateBMR({ gender: 'female', age: 28, heightCm: 165 }, 58), 1310, 'female BMR');
+  });
+
+  // 2. TDEE & Daily Targets
+  test('calculateDailyTargets applies fat_loss, muscle_gain, and maintain defaults', function () {
+    var base = { gender: 'male', age: 26, heightCm: 176, activityFactor: 1.3, goalMode: 'fat_loss' };
+    var fatLoss = Calc.calculateDailyTargets(base, 75, 200);
+    // BMR=1725, TDEE=round(1725*1.3 + 200)=2443, target=2043, protein=150, fat=60, carbs=round((2043-600-540)/4)=226
+    assertEqual(fatLoss.bmr, 1725);
+    assertEqual(fatLoss.tdee, 2443);
+    assertEqual(fatLoss.targetKcal, 2043);
+    assertEqual(fatLoss.proteinG, 150);
+    assertEqual(fatLoss.fatG, 60);
+    assertEqual(fatLoss.carbsG, 226);
+
+    var gain = Calc.calculateDailyTargets(Object.assign({}, base, { goalMode: 'muscle_gain' }), 75, 0);
+    assertEqual(gain.tdee, 2243);
+    assertEqual(gain.targetKcal, 2493);
+    assertEqual(gain.proteinG, 135);
+    assertEqual(gain.fatG, 68);
+  });
+
+  // 3. Macro Target Consistency Validation
+  test('validateMacroTargets blocks impossible protein + fat > targetKcal', function () {
+    var bad = Calc.validateMacroTargets(1500, 200, 100); // 800 + 900 = 1700 > 1500
+    assertEqual(bad.valid, false);
+    assertEqual(bad.excessKcal, 200);
+
+    var good = Calc.validateMacroTargets(2000, 150, 60); // 600 + 540 = 1140 <= 2000
+    assertEqual(good.valid, true);
+    assertEqual(good.carbsG, 215);
+  });
+
+  // 4. Net Exercise MET & Manual Override
+  test('net exercise calories subtract 1 MET resting baseline and respect manual override', function () {
+    // Cardio: MET 7 -> net 6 * 75 * (30/60) = 225
+    assertEqual(Calc.calculateCardioNetKcal(7.0, 75, 30), 225);
+    // Strength with duration: 2.5 * 75 * (40/60) = 125
+    assertEqual(Calc.calculateStrengthNetKcal(75, 40, 10), 125);
+    // Strength without duration: 12 sets * 2.5 min = 30 min -> 2.5 * 75 * 0.5 = 94
+    assertEqual(Calc.calculateStrengthNetKcal(75, 0, 12), 94);
+    // Manual override wins
+    assertEqual(Calc.getWorkoutNetKcal({ type: 'cardio', met: 8, durationMin: 30, manualNetKcal: 180 }, 75), 180);
+  });
+
+  // 5. Strength Volume (Bilateral, Unilateral, Bodyweight)
+  test('calculateStrengthVolume handles bilateral, unilateral x2, and bodyweight', function () {
+    var sets = [{ weightKg: 25, reps: 10 }, { weightKg: 25, reps: 10 }];
+    assertEqual(Calc.calculateStrengthVolume(sets, false), 500);
+    assertEqual(Calc.calculateStrengthVolume(sets, true), 1000);
+    assertEqual(Calc.calculateStrengthVolume([{ weightKg: 0, reps: 12 }], false), 0);
+  });
+
+  // 6. Sleep Cross-Midnight & Regularity MAD
+  test('sleep duration handles cross-midnight and regularity MAD classifies correctly', function () {
+    assertEqual(Calc.calculateSleepDurationMin('23:30', '07:00'), 450);
+    assertEqual(Calc.calculateSleepDurationMin('00:30', '07:30'), 420);
+    assertEqual(Calc.calculateSleepDurationMin('invalid', '07:00'), null);
+
+    var reg = Calc.calculateSleepRegularity(['23:20', '23:40', '23:30', '23:50']);
+    assertEqual(reg.status, 'regular');
+    var irreg = Calc.calculateSleepRegularity(['22:00', '02:00', '23:00', '03:00']);
+    assertEqual(irreg.status, 'irregular');
+    var insuff = Calc.calculateSleepRegularity(['23:30']);
+    assertEqual(insuff.status, 'insufficient');
+  });
+
+  // 7. 7-Day Cycle Range
+  test('getCycleRange computes natural week (Mon-Sun) and custom 7-day cycle', function () {
+    var nat = Calc.getCycleRange('2026-12-04', 'natural_week'); // Friday
+    assertEqual(nat.startDate, '2026-11-30');
+    assertEqual(nat.endDate, '2026-12-06');
+
+    var cust = Calc.getCycleRange('2026-12-04', 'custom_7d', '2026-11-25');
+    assertEqual(cust.startDate, '2026-12-02');
+    assertEqual(cust.endDate, '2026-12-08');
+  });
+
+  // 8. 7-Day Cycle Summary Missing Values & Diet Completion
+  test('summarizeCycle excludes uncompleted diet days and uses actual logged denominators', function () {
+    if (!Mock) return;
+    var state = Mock.createInitialDemoState();
+    // Last week: 2026-11-23 ~ 2026-11-29 (2026-11-28 has breakfast but isComplete=false; 2026-11-26 has no weight)
+    var prev = Calc.summarizeCycle('2026-11-23', '2026-11-29', '2026-12-04', state);
+    assertEqual(prev.isInProgress, false);
+    assertEqual(prev.dietCompleteCount, 6, '6 completed diet days');
+    assertEqual(prev.dietIncompleteCount, 1, '1 incomplete diet day excluded');
+    assertEqual(prev.weightLoggedDays, 6, '6 logged weight days');
+    assertEqual(prev.latestCircumferences.waistCm, 83.8, 'latest waist');
+
+    // Current week: 2026-11-30 ~ 2026-12-06 (today is Fri 12-04 => day 5/7, today diet not marked complete)
+    var cur = Calc.summarizeCycle('2026-11-30', '2026-12-06', '2026-12-04', state);
+    assertEqual(cur.isInProgress, true);
+    assertEqual(cur.elapsedDays, 5);
+    assertEqual(cur.dietCompleteCount, 4);
+    assertEqual(cur.dietIncompleteCount, 1);
+  });
+
+  // 9. Backup Validation & Merge By ID
+  test('validateBackupPayload and mergeTableById enforce schemaVersion and updatedAt precedence', function () {
+    assertEqual(Calc.validateBackupPayload({ schemaVersion: 2 }, 1).valid, false);
+    assertEqual(Calc.validateBackupPayload({
+      schemaVersion: 1,
+      profileSnapshots: [{ id: 'p1' }], // missing updatedAt
+      dietLogs: [], dietCompletions: [], workoutLogs: [], bodyLogs: [], sleepLogs: []
+    }, 1).valid, false);
+
+    var merged = Calc.mergeTableById(
+      [{ id: 'a', val: 1, updatedAt: '2026-12-01T10:00:00Z' }],
+      [
+        { id: 'a', val: 2, updatedAt: '2026-12-02T10:00:00Z' },
+        { id: 'b', val: 3, updatedAt: '2026-12-01T10:00:00Z' }
+      ]
+    );
+    assertEqual(merged.length, 2);
+    var recA = merged.find(function (x) { return x.id === 'a'; });
+    assertEqual(recA.val, 2, 'newer updatedAt wins');
+  });
+
+  var passed = results.filter(function (r) { return r.pass; }).length;
+  var failed = results.length - passed;
+  var summary = { total: results.length, passed: passed, failed: failed, results: results };
+
+  root.__TEST_RESULTS__ = summary;
+
+  if (typeof document !== 'undefined') {
+    var out = document.getElementById('testOutput');
+    if (out) {
+      out.innerHTML = '<h2>' + (failed === 0 ? 'ALL PASSED' : 'FAILED') + ' (' + passed + '/' + results.length + ')</h2>' +
+        '<ul>' + results.map(function (r) {
+          return '<li style="color:' + (r.pass ? '#2dd4bf' : '#fb7185') + '">' +
+            (r.pass ? 'PASS: ' : 'FAIL: ') + r.name + (r.error ? ' — ' + r.error : '') + '</li>';
+        }).join('') + '</ul>';
+    }
+  }
+})(typeof self !== 'undefined' ? self : this);
