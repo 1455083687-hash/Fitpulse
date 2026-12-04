@@ -413,6 +413,13 @@
     // 2 drumsticks = 140g edible -> ~32.3g protein (not 70g)
     var twoDrumsProtein = Math.round(drum.proteinPer100g * (drum.unitGrams * 2 / 100) * 10) / 10;
     assertEqual(twoDrumsProtein < 40 && twoDrumsProtein > 25, true, '2 drumsticks realistic protein: ' + twoDrumsProtein);
+
+    // Verify Keep-calibrated drink & dish entries exist and match expected ranges
+    var boya = Cat.BUILTIN_FOODS.find(function (x) { return x.id === 'food-chagee-boya'; });
+    var coconut = Cat.BUILTIN_FOODS.find(function (x) { return x.id === 'food-coconut-latte'; });
+    assertEqual(Boolean(boya), true, 'chagee boya exists');
+    assertEqual(Math.round(boya.kcalPer100g * boya.unitGrams / 100), 131, 'boya 450ml ~131 kcal');
+    assertEqual(Math.round(coconut.kcalPer100g * coconut.unitGrams / 100), 176, 'luckin coconut latte 450ml ~176 kcal');
   });
 
   function renderResults() {
