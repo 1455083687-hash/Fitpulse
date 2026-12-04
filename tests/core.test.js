@@ -302,6 +302,17 @@
     assertEqual(cur.latestCircumferences.rightThighCm, 56.6);
   });
 
+  // 19. Cardio catalog includes hula hoop with valid net MET calculation
+  test('cardio catalog includes hula hoop (呼啦圈) and computes net kcal accurately', function () {
+    var Cat = root.FitCatalog;
+    if (!Cat) return;
+    var hula = Cat.BUILTIN_CARDIO.find(function (c) { return c.id === 'cardio-hula'; });
+    assertEqual(Boolean(hula), true, 'cardio-hula exists');
+    assertEqual(hula.name, '呼啦圈');
+    // Medium MET 5.0 -> net 4.0 * 70kg * 0.5h = 140 kcal
+    assertEqual(Calc.calculateCardioNetKcal(hula.mets.medium, 70, 30), 140);
+  });
+
   function renderResults() {
     var passed = results.filter(function (r) { return r.pass; }).length;
     var failed = results.length - passed;

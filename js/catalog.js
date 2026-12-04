@@ -138,7 +138,8 @@
     { id: 'cardio-jump', name: '跳绳', inputMode: 'level', mets: { low: 8.0, medium: 10.0, high: 12.0 } },
     { id: 'cardio-swim', name: '游泳', inputMode: 'level', mets: { low: 5.8, medium: 7.5, high: 9.8 } },
     { id: 'cardio-elliptical', name: '椭圆机', inputMode: 'level', mets: { low: 4.5, medium: 5.8, high: 7.5 } },
-    { id: 'cardio-row', name: '划船机', inputMode: 'level', mets: { low: 4.8, medium: 7.0, high: 9.5 } }
+    { id: 'cardio-row', name: '划船机', inputMode: 'level', mets: { low: 4.8, medium: 7.0, high: 9.5 } },
+    { id: 'cardio-hula', name: '呼啦圈', inputMode: 'level', mets: { low: 3.5, medium: 5.0, high: 6.5 } }
   ];
 
   var PRESET_COMBOS = [
