@@ -190,20 +190,96 @@
     assertEqual(Calc.validateBackupPayload(badSleep, 1).valid, false, 'zero-duration sleep rejected');
   });
 
-  var passed = results.filter(function (r) { return r.pass; }).length;
-  var failed = results.length - passed;
-  var summary = { total: results.length, passed: passed, failed: failed, results: results };
+  // 12. ACSM speed/pace + incline cardio calculation
+  test('ACSM speed/incline and pace conversion compute accurate MET and net kcal', function () {
+    assertEqual(Calc.speedKmhToPaceSec(10), 360, '10 km/h = 6:00/km');
+    assertEqual(Calc.formatPace(360), "6'00\"/km");
+    assertEqual(Calc.paceSecToSpeedKmh(360), 10);
 
-  root.__TEST_RESULTS__ = summary;
+    // Incline walking: 4.8 km/h (80 m/min), 10% grade -> VO2 = 0.1*80 + 1.8*80*0.1 + 3.5 = 25.9 -> MET = 7.4
+    var walkMet = Calc.calculateACSMMet(4.8, 10, 'walk');
+    assertEqual(walkMet, 7.4, 'incline walk 4.8km/h 10% MET');
 
-  if (typeof document !== 'undefined') {
-    var out = document.getElementById('testOutput');
-    if (out) {
-      out.innerHTML = '<h2>' + (failed === 0 ? 'ALL PASSED' : 'FAILED') + ' (' + passed + '/' + results.length + ')</h2>' +
-        '<ul>' + results.map(function (r) {
-          return '<li style="color:' + (r.pass ? '#2dd4bf' : '#fb7185') + '">' +
-            (r.pass ? 'PASS: ' : 'FAIL: ') + r.name + (r.error ? ' — ' + r.error : '') + '</li>';
-        }).join('') + '</ul>';
+    // Running: 9.0 km/h (150 m/min), 1% grade -> VO2 = 0.2*150 + 0.9*150*0.01 + 3.5 = 34.85 -> MET = 10.0
+    var runMet = Calc.calculateACSMMet(9.0, 1, 'run');
+    assertEqual(runMet, 10.0, 'run 9.0km/h 1% MET');
+
+    // Net kcal for 30 min at 75 kg: (10.0 - 1) * 75 * 0.5 = 338
+    var netKcal = Calc.getWorkoutNetKcal({ type: 'cardio', speedKmh: 9.0, inclinePct: 1, acsmMode: 'run', durationMin: 30 }, 75);
+    assertEqual(netKcal, 338, 'ACSM run net kcal');
+  });
+
+  function renderResults() {
+    var passed = results.filter(function (r) { return r.pass; }).length;
+    var failed = results.length - passed;
+    var summary = { total: results.length, passed: passed, failed: failed, results: results };
+    root.__TEST_RESULTS__ = summary;
+
+    if (typeof document !== 'undefined') {
+      var out = document.getElementById('testOutput');
+      if (out) {
+        out.innerHTML = '<h2>' + (failed === 0 ? 'ALL PASSED' : 'FAILED') + ' (' + passed + '/' + results.length + ')</h2>' +
+          '<ul>' + results.map(function (r) {
+            return '<li style="color:' + (r.pass ? '#2dd4bf' : '#fb7185') + '">' +
+              (r.pass ? 'PASS: ' : 'FAIL: ') + r.name + (r.error ? ' — ' + r.error : '') + '</li>';
+          }).join('') + '</ul>';
+      }
     }
+  }
+
+  // 13. Async IndexedDB persistence + atomic import/merge/rollback tests (browser only)
+  var DB = root.FitDB;
+  if (DB && typeof indexedDB !== 'undefined') {
+    var testDbName = 'FitPulseDB_UnitTest_' + Date.now();
+    DB.openDB(testDbName)
+      .then(function (db) {
+        var sample = Mock.createInitialDemoState();
+        return DB.importPayloadAtomic(db, sample, 'overwrite')
+          .then(function () { return DB.loadAllState(db); })
+          .then(function (loaded) {
+            assertEqual(loaded.profileSnapshots.length, 1, 'IDB profile count');
+            assertEqual(loaded.workoutLogs.length, sample.workoutLogs.length, 'IDB workout count');
+            results.push({ name: 'IndexedDB overwrite import and loadAllState round-trip', pass: true });
+
+            // Merge test: newer updatedAt updates existing record
+            var patch = JSON.parse(JSON.stringify(sample));
+            patch.bodyLogs = [{
+              id: 'body-0001',
+              date: sample.bodyLogs[0].date,
+              weightKg: 74.9,
+              createdAt: '2026-12-01T00:00:00Z',
+              updatedAt: '2099-01-01T00:00:00Z'
+            }];
+            return DB.importPayloadAtomic(db, patch, 'merge')
+              .then(function () { return DB.loadAllState(db); })
+              .then(function (afterMerge) {
+                var rec = afterMerge.bodyLogs.find(function (b) { return b.id === 'body-0001'; });
+                assertEqual(rec.weightKg, 74.9, 'merged newer weight');
+                results.push({ name: 'IndexedDB merge import keeps newer updatedAt', pass: true });
+
+                // Invalid payload rejected without corrupting DB
+                return DB.importPayloadAtomic(db, { schemaVersion: 99 }, 'overwrite')
+                  .then(function () {
+                    throw new Error('Should have rejected schemaVersion 99');
+                  }, function () {
+                    return DB.loadAllState(db).then(function (stillIntact) {
+                      assertEqual(stillIntact.profileSnapshots.length, 1, 'DB intact after rejected import');
+                      results.push({ name: 'IndexedDB rejects invalid backup without corrupting existing data', pass: true });
+                    });
+                  });
+              });
+          })
+          .then(function () {
+            db.close();
+            indexedDB.deleteDatabase(testDbName);
+            renderResults();
+          });
+      })
+      .catch(function (err) {
+        results.push({ name: 'IndexedDB persistence & atomic import tests', pass: false, error: err.message || String(err) });
+        renderResults();
+      });
+  } else {
+    renderResults();
   }
 })(typeof self !== 'undefined' ? self : this);

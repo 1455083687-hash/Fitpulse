@@ -185,6 +185,41 @@
   }
 
   /**
+   * Convert speed (km/h) <-> pace (seconds per km)
+   */
+  function speedKmhToPaceSec(speedKmh) {
+    if (!speedKmh || speedKmh <= 0) return null;
+    return Math.round(3600 / speedKmh);
+  }
+
+  function paceSecToSpeedKmh(paceSec) {
+    if (!paceSec || paceSec <= 0) return null;
+    return round1(3600 / paceSec);
+  }
+
+  function formatPace(paceSec) {
+    if (!paceSec || paceSec <= 0) return '—';
+    var m = Math.floor(paceSec / 60);
+    var s = paceSec % 60;
+    return m + "'" + String(s).padStart(2, '0') + '"/km';
+  }
+
+  /**
+   * ACSM metabolic equation for walking & running MET from speed (km/h) and incline (%).
+   * mode: 'walk' | 'run' | 'auto' (walk if speed < 7.5 km/h else run).
+   */
+  function calculateACSMMet(speedKmh, inclinePct, mode) {
+    if (!speedKmh || speedKmh <= 0) return 1.0;
+    var v = speedKmh * (1000 / 60); // m/min
+    var g = Math.max(0, Math.min(40, Number(inclinePct) || 0)) / 100;
+    var resolvedMode = (mode === 'walk' || mode === 'run') ? mode : (speedKmh < 7.5 ? 'walk' : 'run');
+    var vo2 = resolvedMode === 'walk'
+      ? (0.1 * v + 1.8 * v * g + 3.5)
+      : (0.2 * v + 0.9 * v * g + 3.5);
+    return round1(Math.max(1.0, vo2 / 3.5));
+  }
+
+  /**
    * Net cardio exercise calories: max(0, MET - 1) * weightKg * (minutes / 60)
    */
   function calculateCardioNetKcal(met, weightKg, durationMin) {
@@ -221,14 +256,18 @@
   }
 
   /**
-   * Workout effective net kcal (respects manual override).
+   * Workout effective net kcal (respects manual override and ACSM speed/incline when present).
    */
   function getWorkoutNetKcal(workout, effectiveWeightKg) {
     if (typeof workout.manualNetKcal === 'number' && !isNaN(workout.manualNetKcal) && workout.manualNetKcal >= 0) {
       return round0(workout.manualNetKcal);
     }
     if (workout.type === 'cardio') {
-      return calculateCardioNetKcal(workout.met || 6, effectiveWeightKg, workout.durationMin || 0);
+      var met = workout.met || 6;
+      if (typeof workout.speedKmh === 'number' && workout.speedKmh > 0) {
+        met = calculateACSMMet(workout.speedKmh, workout.inclinePct || 0, workout.acsmMode || 'auto');
+      }
+      return calculateCardioNetKcal(met, effectiveWeightKg, workout.durationMin || 0);
     }
     var setsCount = (workout.sets || []).length;
     return calculateStrengthNetKcal(effectiveWeightKg, workout.durationMin || 0, setsCount);
@@ -588,6 +627,18 @@
       }
     }
 
+    if (payload.customExercises !== undefined) {
+      if (!Array.isArray(payload.customExercises)) {
+        return { valid: false, error: 'customExercises 必须为数组。' };
+      }
+      for (var ce = 0; ce < payload.customExercises.length; ce++) {
+        var ex = payload.customExercises[ce];
+        if (!ex || !isSafeId(ex.id) || typeof ex.name !== 'string' || !ex.name.trim()) {
+          return { valid: false, error: 'customExercises 存在非法字段。' };
+        }
+      }
+    }
+
     return {
       valid: true,
       counts: {
@@ -630,6 +681,10 @@
     calculateTDEE: calculateTDEE,
     validateMacroTargets: validateMacroTargets,
     calculateDailyTargets: calculateDailyTargets,
+    speedKmhToPaceSec: speedKmhToPaceSec,
+    paceSecToSpeedKmh: paceSecToSpeedKmh,
+    formatPace: formatPace,
+    calculateACSMMet: calculateACSMMet,
     calculateCardioNetKcal: calculateCardioNetKcal,
     calculateStrengthNetKcal: calculateStrengthNetKcal,
     calculateStrengthVolume: calculateStrengthVolume,
