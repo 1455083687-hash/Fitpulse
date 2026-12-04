@@ -82,11 +82,17 @@
     if (typeof onBind === 'function') onBind(sheetBody);
   }
 
+  var pendingSwReload = false;
+
   function closeSheet() {
     if (typeof sheet.close === 'function' && sheet.open) {
       sheet.close();
     } else {
       sheet.removeAttribute('open');
+    }
+    if (pendingSwReload) {
+      pendingSwReload = false;
+      setTimeout(function () { window.location.reload(); }, 120);
     }
   }
 
@@ -122,13 +128,21 @@
     });
   }
 
-  // Register Service Worker for offline PWA support + seamless auto-update on new versions
+  // Register Service Worker for offline PWA support + safe auto-update without losing open forms
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
     var hadController = Boolean(navigator.serviceWorker.controller);
     var swRefreshing = false;
 
     navigator.serviceWorker.addEventListener('controllerchange', function () {
       if (!hadController || swRefreshing) return;
+      var activeEl = document.activeElement;
+      var isEditingInput = activeEl && /^(INPUT|TEXTAREA|SELECT)$/.test(activeEl.tagName);
+      var isSheetOpen = Boolean(sheet && (sheet.open || sheet.hasAttribute('open')));
+      if (isSheetOpen || isEditingInput) {
+        pendingSwReload = true;
+        showToast('新版本已就绪，关闭弹窗后将自动更新');
+        return;
+      }
       swRefreshing = true;
       window.location.reload();
     });
@@ -311,7 +325,7 @@
             '<div class="stat-row"><span class="label">每日热量目标</span><span class="val num">' + t.targetKcal + ' kcal</span></div>' +
             '<div class="stat-row"><span class="label">' + (remainKcal >= 0 ? '还可摄入' : '已超出目标') + '</span><span class="val num" style="color:' + (remainKcal >= 0 ? 'var(--accent-teal)' : 'var(--accent-rose)') + '">' + Math.abs(remainKcal) + ' kcal</span></div>' +
             '<div class="stat-row"><span class="label">当日 TDEE 总消耗</span><span class="val num">' + t.tdee + ' kcal</span></div>' +
-            '<div class="stat-row"><span class="label">基代 + 净运动</span><span class="val num" style="color:var(--text-secondary)">' + t.bmr + ' + ' + summary.netExerciseKcal + '</span></div>' +
+            '<div class="stat-row"><span class="label">基代 + 日常 + 运动</span><span class="val num" style="color:var(--text-secondary)">' + t.bmr + ' + ' + t.neatKcal + ' + ' + summary.netExerciseKcal + '</span></div>' +
           '</div>' +
         '</div>' +
         '<div class="complete-bar">' +
@@ -444,9 +458,14 @@
 
   function openAddFoodSheet(defaultMealType) {
     var foods = getAllFoods();
-    var selectedFood = foods[0];
-    var activeCat = '全部';
+    var recentIds = Calc.getRecentFoodIds(appState.dietLogs, 16);
+    var hasRecent = recentIds.length > 0;
+    var selectedFood = (hasRecent && foods.find(function (x) { return x.id === recentIds[0]; })) || foods[0];
+    var activeCat = hasRecent ? '最近常吃' : '全部';
     var unitMode = 'grams';
+    var catChipsList = hasRecent
+      ? ['全部', '最近常吃'].concat(Cat.FOOD_CATEGORIES.slice(1))
+      : Cat.FOOD_CATEGORIES;
 
     var html = '' +
       '<div class="segmented" id="foodSheetMode">' +
@@ -465,13 +484,13 @@
             '</select>' +
           '</div>' +
           '<div class="form-field">' +
-            '<label>搜索食物（含生/熟与家常菜）</label>' +
-            '<input class="input" id="fSearch" placeholder="如：番茄炒蛋 / 鸡腿 / 牛肉面 / 拿铁" />' +
+            '<label>搜索食物（支持多词空格筛选）</label>' +
+            '<input class="input" id="fSearch" placeholder="如：番茄炒蛋 / 鸡腿 熟 / 拿铁" />' +
           '</div>' +
         '</div>' +
         '<div class="chip-row" id="fCatChips">' +
-          Cat.FOOD_CATEGORIES.map(function (c) {
-            return '<button type="button" class="chip ' + (c === '全部' ? 'active' : '') + '" data-fcat="' + escapeHtml(c) + '">' + escapeHtml(c) + '</button>';
+          catChipsList.map(function (c) {
+            return '<button type="button" class="chip ' + (c === activeCat ? 'active' : '') + '" data-fcat="' + escapeHtml(c) + '">' + escapeHtml(c) + '</button>';
           }).join('') +
         '</div>' +
         '<div class="food-pick-list" id="fPickList"></div>' +
@@ -485,11 +504,14 @@
           '</div>' +
           '<div class="form-field">' +
             '<label id="fQtyLabel">食用克数（g）</label>' +
-            '<input class="input num" id="fQty" type="number" min="1" step="1" value="150" />' +
+            '<input class="input num" id="fQty" type="number" min="1" step="1" value="' + (selectedFood && selectedFood.unitGrams ? selectedFood.unitGrams : 150) + '" />' +
           '</div>' +
         '</div>' +
         '<div class="alert-box alert-teal num" id="fPreview"></div>' +
-        '<button type="button" class="btn btn-primary btn-block" id="btnSaveFoodLog">确认添加到' + MEAL_LABELS[defaultMealType] + '</button>' +
+        '<div class="row-gap">' +
+          '<button type="button" class="btn btn-secondary" style="flex:1" id="btnSaveFoodContinue">保存并继续记</button>' +
+          '<button type="button" class="btn btn-primary" style="flex:1.4" id="btnSaveFoodLog">确认添加到' + MEAL_LABELS[defaultMealType] + '</button>' +
+        '</div>' +
       '</div>' +
       '<div id="foodCustomPane" style="display:none;flex-direction:column;gap:10px">' +
         '<div class="form-grid">' +
@@ -539,9 +561,22 @@
 
       function renderFoodList(keyword) {
         var tokens = (keyword || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
-        var filtered = getAllFoods().filter(function (f) {
-          var catOk = activeCat === '全部' || (f.category || '自定义') === activeCat;
-          if (!catOk) return false;
+        var allList = getAllFoods();
+        var baseList;
+        if (tokens.length > 0 && activeCat === '最近常吃') {
+          // Typing search while on Recent automatically searches the whole catalog
+          baseList = allList;
+        } else if (activeCat === '最近常吃') {
+          var curRecentIds = Calc.getRecentFoodIds(appState.dietLogs, 16);
+          baseList = curRecentIds
+            .map(function (id) { return allList.find(function (x) { return x.id === id; }); })
+            .filter(Boolean);
+        } else {
+          baseList = allList.filter(function (f) {
+            return activeCat === '全部' || (f.category || '自定义') === activeCat;
+          });
+        }
+        var filtered = baseList.filter(function (f) {
           if (tokens.length === 0) return true;
           var haystack = (f.name + ' ' + (f.category || '')).toLowerCase();
           return tokens.every(function (t) { return haystack.indexOf(t) !== -1; });
@@ -559,6 +594,8 @@
             selectedFood = getAllFoods().find(function (x) { return x.id === btn.dataset.fid; });
             if (unitMode === 'unit') {
               qtyLabel.textContent = '份数（1' + (selectedFood.unitName || '份') + ' ≈ ' + (selectedFood.unitGrams || 100) + 'g）';
+            } else {
+              qtyEl.value = String(selectedFood.unitGrams || 150);
             }
             renderFoodList(searchEl.value);
             updatePreview();
@@ -714,7 +751,8 @@
       });
       renderCfManageList();
 
-      saveBtn.addEventListener('click', function () {
+      function persistCurrentFood(keepOpen) {
+        if (!selectedFood) return;
         var g = computeGrams();
         if (g <= 0) return showToast('请输入大于 0 的数量');
         var ratio = g / 100;
@@ -730,13 +768,32 @@
           proteinG: Math.round(selectedFood.proteinPer100g * ratio * 10) / 10,
           carbsG: Math.round(selectedFood.carbsPer100g * ratio * 10) / 10,
           fatG: Math.round(selectedFood.fatPer100g * ratio * 10) / 10,
+          kcalPer100g: selectedFood.kcalPer100g,
+          proteinPer100g: selectedFood.proteinPer100g,
+          carbsPer100g: selectedFood.carbsPer100g,
+          fatPer100g: selectedFood.fatPer100g,
+          unitName: selectedFood.unitName || '份',
+          unitGrams: selectedFood.unitGrams || 100,
           createdAt: ts,
           updatedAt: ts
         };
         DB.putRecord(dbConn, 'dietLogs', rec)
-          .then(function () { closeSheet(); return reloadFromDB(); })
-          .then(function () { showToast('已记录：' + selectedFood.name); });
-      });
+          .then(function () {
+            if (!keepOpen) closeSheet();
+            return reloadFromDB();
+          })
+          .then(function () {
+            showToast('已记录：' + selectedFood.name + '（' + g + 'g）');
+            if (keepOpen) {
+              searchEl.value = '';
+              renderFoodList('');
+            }
+          });
+      }
+
+      saveBtn.addEventListener('click', function () { persistCurrentFood(false); });
+      var contBtn = root.querySelector('#btnSaveFoodContinue');
+      if (contBtn) contBtn.addEventListener('click', function () { persistCurrentFood(true); });
 
       renderFoodList('');
       updatePreview();
@@ -744,7 +801,10 @@
   }
 
   function openEditDietSheet(item) {
-    var baseGrams = item.grams > 0 ? item.grams : 100;
+    var catalogFood = getAllFoods().find(function (x) { return x.id === item.foodId; }) || null;
+    var uName = item.unitName || (catalogFood && catalogFood.unitName) || '份';
+    var uGrams = item.unitGrams || (catalogFood && catalogFood.unitGrams) || 100;
+
     var html = '' +
       '<div class="form-grid">' +
         '<div class="form-field full"><label>食物名称（历史快照）</label><input class="input" value="' + escapeHtml(item.foodName) + '" disabled style="opacity:0.7" /></div>' +
@@ -756,32 +816,50 @@
             '<option value="snack"' + (item.mealType === 'snack' ? ' selected' : '') + '>加餐</option>' +
           '</select>' +
         '</div>' +
-        '<div class="form-field"><label>食用克数 (g)</label><input class="input num" id="edGrams" type="number" min="1" step="1" value="' + escapeHtml(item.grams) + '" /></div>' +
+        '<div class="form-field"><label>计量方式</label>' +
+          '<select class="input" id="edUnitMode">' +
+            '<option value="grams">按克数（g）</option>' +
+            '<option value="unit">按常用份数（1' + escapeHtml(uName) + '≈' + escapeHtml(uGrams) + 'g）</option>' +
+          '</select>' +
+        '</div>' +
+        '<div class="form-field full"><label id="edQtyLabel">食用克数 (g)</label><input class="input num" id="edGrams" type="number" min="1" step="1" value="' + escapeHtml(item.grams) + '" /></div>' +
       '</div>' +
       '<div class="alert-box alert-teal num" id="edPreview"></div>' +
       '<button type="button" class="btn btn-primary btn-block" id="btnSaveDietEdit">保存修改</button>';
 
     openSheet('编辑饮食记录', html, function (root) {
       var gramsEl = root.querySelector('#edGrams');
+      var unitModeEl = root.querySelector('#edUnitMode');
+      var qtyLabelEl = root.querySelector('#edQtyLabel');
       var mealEl = root.querySelector('#edMealType');
       var prevEl = root.querySelector('#edPreview');
 
+      function computeTargetGrams() {
+        var raw = Number(gramsEl.value) || 0;
+        return unitModeEl.value === 'unit' ? Math.round(raw * uGrams) : Math.round(raw);
+      }
+
       function calcScaled() {
-        var g = Math.round(Number(gramsEl.value) || 0);
-        var factor = g / baseGrams;
-        return {
-          grams: g,
-          kcal: Math.round(item.kcal * factor),
-          proteinG: Math.round(item.proteinG * factor * 10) / 10,
-          carbsG: Math.round(item.carbsG * factor * 10) / 10,
-          fatG: Math.round(item.fatG * factor * 10) / 10
-        };
+        return Calc.scaleDietRecord(item, computeTargetGrams(), catalogFood);
       }
 
       function updatePrev() {
         var s = calcScaled();
         prevEl.innerHTML = '更新后（' + s.grams + 'g）：热量 <strong>' + s.kcal + ' kcal</strong> · 蛋白 ' + s.proteinG + 'g · 碳水 ' + s.carbsG + 'g · 脂肪 ' + s.fatG + 'g';
       }
+
+      unitModeEl.addEventListener('change', function () {
+        if (unitModeEl.value === 'unit') {
+          gramsEl.step = '0.5';
+          gramsEl.value = String(Math.max(0.5, Math.round((item.grams / uGrams) * 10) / 10));
+          qtyLabelEl.textContent = '份数（1' + uName + ' ≈ ' + uGrams + 'g）';
+        } else {
+          gramsEl.step = '1';
+          gramsEl.value = String(item.grams);
+          qtyLabelEl.textContent = '食用克数 (g)';
+        }
+        updatePrev();
+      });
 
       gramsEl.addEventListener('input', updatePrev);
       root.querySelector('#btnSaveDietEdit').addEventListener('click', function () {
@@ -794,6 +872,12 @@
           proteinG: s.proteinG,
           carbsG: s.carbsG,
           fatG: s.fatG,
+          kcalPer100g: s.kcalPer100g,
+          proteinPer100g: s.proteinPer100g,
+          carbsPer100g: s.carbsPer100g,
+          fatPer100g: s.fatPer100g,
+          unitName: uName,
+          unitGrams: uGrams,
           updatedAt: nowIso()
         });
         DB.putRecord(dbConn, 'dietLogs', updated)
@@ -948,14 +1032,24 @@
     var selectedEx = (isEditing && editingWorkout.type === 'strength')
       ? (allStrength.find(function (e) { return e.name === editingWorkout.name; }) || allStrength[0])
       : allStrength[0];
+    function defaultSetsForEx(ex) {
+      var prev = Calc.getLastStrengthWorkout(ex && ex.name, appState.workoutLogs);
+      if (prev) return { sets: prev.sets, isUnilateral: prev.isUnilateral, lastDate: prev.date };
+      if (ex && ex.isBodyweight) {
+        return { sets: [{ weightKg: 0, reps: 12 }, { weightKg: 0, reps: 12 }, { weightKg: 0, reps: 10 }], isUnilateral: false, lastDate: null };
+      }
+      if (ex && ex.isUnilateral) {
+        return { sets: [{ weightKg: 10, reps: 12 }, { weightKg: 12.5, reps: 10 }, { weightKg: 12.5, reps: 10 }], isUnilateral: true, lastDate: null };
+      }
+      return { sets: [{ weightKg: 40, reps: 10 }, { weightKg: 45, reps: 8 }, { weightKg: 45, reps: 8 }], isUnilateral: false, lastDate: null };
+    }
+
+    var initPreset = defaultSetsForEx(selectedEx);
+    var lastHistoryDate = (!isEditing && initPreset.lastDate) ? initPreset.lastDate : null;
     var activeMuscle = '全部';
     var sets = (isEditing && editingWorkout.type === 'strength' && Array.isArray(editingWorkout.sets) && editingWorkout.sets.length > 0)
       ? editingWorkout.sets.map(function (s) { return { weightKg: s.weightKg, reps: s.reps }; })
-      : [
-          { weightKg: 60, reps: 10 },
-          { weightKg: 65, reps: 8 },
-          { weightKg: 65, reps: 8 }
-        ];
+      : initPreset.sets;
 
     var html = '' +
       '<div class="segmented" id="wTypeTabs">' +
@@ -1027,7 +1121,7 @@
       // Custom Exercise Pane
       '<div id="wCustomExPane" style="display:none;flex-direction:column;gap:10px">' +
         '<div class="form-grid">' +
-          '<div class="form-field full"><label>自定义动作名称</label><input class="input" id="ceName" placeholder="如：史密斯上斜推胸 / 哈克深蹲" /></div>' +
+          '<div class="form-field full"><label id="ceFormTitle">新建自定义动作</label><input class="input" id="ceName" placeholder="如：史密斯上斜推胸 / 哈克深蹲" /></div>' +
           '<div class="form-field"><label>所属肌群</label>' +
             '<select class="input" id="ceMuscle"><option value="胸">胸</option><option value="背">背</option><option value="腿">腿</option><option value="肩">肩</option><option value="手臂">手臂</option><option value="核心">核心</option></select>' +
           '</div>' +
@@ -1035,7 +1129,12 @@
             '<select class="input" id="ceUni"><option value="no">否（双侧）</option><option value="yes">是（单侧双边×2）</option></select>' +
           '</div>' +
         '</div>' +
-        '<button type="button" class="btn btn-primary btn-block" id="btnCreateCustomEx">保存并选择该动作</button>' +
+        '<div class="row-gap">' +
+          '<button type="button" class="btn btn-primary" style="flex:1" id="btnCreateCustomEx">保存并选择该动作</button>' +
+          '<button type="button" class="btn btn-secondary" style="display:none" id="btnCancelEditCe">取消编辑</button>' +
+        '</div>' +
+        '<div class="card-subtitle" style="margin-top:4px">已保存的自定义动作（修改/删除不影响历史记录）</div>' +
+        '<div class="food-pick-list" style="max-height:150px" id="ceManageList"></div>' +
       '</div>';
 
     openSheet((isEditing ? '编辑训练（' : '记录训练（') + formatShortDate(ui.activeDate) + '）', html, function (root) {
@@ -1053,7 +1152,8 @@
         var est = Calc.calculateStrengthNetKcal(weightKg, Number(durInput.value) || 0, sets.length);
         var man = manInput.value.trim() !== '' ? Number(manInput.value) : null;
         var finalKcal = man !== null && Number.isFinite(man) && man >= 0 ? Math.round(man) : est;
-        wsPreview.innerHTML = '已选：<strong>' + escapeHtml(selectedEx.name) + '</strong> · 总容量 <strong>' + vol + ' kg</strong>' + (isUni ? '（双边×2）' : '') + '<br/>净运动消耗（MET 3.5-1）：<strong>' + finalKcal + ' kcal</strong>' + (man !== null ? '（已手动覆盖）' : '');
+        var histHint = lastHistoryDate ? ' · <span style="opacity:0.85">已带入上次（' + escapeHtml(lastHistoryDate.slice(5)) + '）重量</span>' : '';
+        wsPreview.innerHTML = '已选：<strong>' + escapeHtml(selectedEx.name) + '</strong> · 总容量 <strong>' + vol + ' kg</strong>' + (isUni ? '（双边×2）' : '') + histHint + '<br/>净运动消耗（MET 3.5-1）：<strong>' + finalKcal + ' kcal</strong>' + (man !== null ? '（已手动覆盖）' : '');
       }
 
       function renderExList(kw) {
@@ -1074,10 +1174,14 @@
         exListEl.querySelectorAll('[data-exid]').forEach(function (btn) {
           btn.addEventListener('click', function () {
             selectedEx = getAllStrengthExercises().find(function (x) { return x.id === btn.dataset.exid; });
-            uniSel.value = selectedEx.isUnilateral ? 'yes' : 'no';
-            if (selectedEx.isBodyweight) {
-              sets.forEach(function (s) { s.weightKg = 0; });
+            if (!isEditing) {
+              var preset = defaultSetsForEx(selectedEx);
+              sets = preset.sets;
+              lastHistoryDate = preset.lastDate;
+              uniSel.value = preset.isUnilateral ? 'yes' : 'no';
               renderSets();
+            } else {
+              uniSel.value = selectedEx.isUnilateral ? 'yes' : 'no';
             }
             renderExList(wsSearch.value);
             updateStrengthPreview();
@@ -1160,31 +1264,108 @@
           .then(function () { showToast((isEditing ? '已更新力量训练：' : '已记录力量训练：') + selectedEx.name); });
       });
 
-      // Custom strength exercise creation
-      root.querySelector('#btnCreateCustomEx').addEventListener('click', function () {
+      // Custom strength exercise creation + edit/delete management
+      var editingCustomExId = null;
+      var ceManageList = root.querySelector('#ceManageList');
+      var ceFormTitle = root.querySelector('#ceFormTitle');
+      var ceSaveBtn = root.querySelector('#btnCreateCustomEx');
+      var ceCancelBtn = root.querySelector('#btnCancelEditCe');
+
+      function resetCeForm() {
+        editingCustomExId = null;
+        ceFormTitle.textContent = '新建自定义动作';
+        ceSaveBtn.textContent = '保存并选择该动作';
+        ceCancelBtn.style.display = 'none';
+        root.querySelector('#ceName').value = '';
+        root.querySelector('#ceMuscle').value = '胸';
+        root.querySelector('#ceUni').value = 'no';
+      }
+
+      function renderCeManageList() {
+        var list = appState.customExercises || [];
+        if (list.length === 0) {
+          ceManageList.innerHTML = '<div class="empty-state">暂无自定义动作</div>';
+          return;
+        }
+        ceManageList.innerHTML = list.map(function (e) {
+          return '<div class="item-row">' +
+            '<div class="item-main"><div class="item-title">' + escapeHtml(e.name) + ' <span class="badge badge-muted">' + escapeHtml(e.muscleGroup) + '</span></div>' +
+            '<div class="item-meta">' + (e.isUnilateral ? '单侧双边×2' : '双侧动作') + '</div></div>' +
+            '<div class="item-right">' +
+              '<button type="button" class="icon-del" data-edit-ce="' + escapeHtml(e.id) + '" title="编辑">✎</button>' +
+              '<button type="button" class="icon-del" data-del-ce="' + escapeHtml(e.id) + '" title="删除">✕</button>' +
+            '</div>' +
+          '</div>';
+        }).join('');
+
+        ceManageList.querySelectorAll('[data-edit-ce]').forEach(function (b) {
+          b.addEventListener('click', function () {
+            var target = (appState.customExercises || []).find(function (x) { return x.id === b.dataset.editCe; });
+            if (!target) return;
+            editingCustomExId = target.id;
+            ceFormTitle.textContent = '编辑自定义动作';
+            ceSaveBtn.textContent = '保存动作修改';
+            ceCancelBtn.style.display = 'inline-flex';
+            root.querySelector('#ceName').value = target.name;
+            root.querySelector('#ceMuscle').value = target.muscleGroup || '胸';
+            root.querySelector('#ceUni').value = target.isUnilateral ? 'yes' : 'no';
+          });
+        });
+
+        ceManageList.querySelectorAll('[data-del-ce]').forEach(function (b) {
+          b.addEventListener('click', function () {
+            var delId = b.dataset.delCe;
+            DB.deleteRecord(dbConn, 'customExercises', delId).then(function () {
+              appState.customExercises = appState.customExercises.filter(function (x) { return x.id !== delId; });
+              if (editingCustomExId === delId) resetCeForm();
+              if (selectedEx && selectedEx.id === delId) {
+                selectedEx = getAllStrengthExercises()[0];
+              }
+              renderCeManageList();
+              renderExList(wsSearch.value);
+              updateStrengthPreview();
+              showToast('已删除自定义动作（历史训练记录不受影响）');
+            });
+          });
+        });
+      }
+
+      ceCancelBtn.addEventListener('click', resetCeForm);
+
+      ceSaveBtn.addEventListener('click', function () {
         var name = root.querySelector('#ceName').value.trim();
         if (!name) return showToast('请输入动作名称');
         var ts = nowIso();
-        var newEx = {
-          id: uuid(),
+        var existing = editingCustomExId
+          ? (appState.customExercises || []).find(function (x) { return x.id === editingCustomExId; })
+          : null;
+        var savedEx = {
+          id: existing ? existing.id : uuid(),
           name: name,
           muscleGroup: root.querySelector('#ceMuscle').value,
           isUnilateral: root.querySelector('#ceUni').value === 'yes',
           isBodyweight: false,
           isCustom: true,
-          createdAt: ts,
+          createdAt: existing ? existing.createdAt : ts,
           updatedAt: ts
         };
-        DB.putRecord(dbConn, 'customExercises', newEx).then(function () {
-          appState.customExercises.push(newEx);
-          selectedEx = newEx;
-          uniSel.value = newEx.isUnilateral ? 'yes' : 'no';
+        DB.putRecord(dbConn, 'customExercises', savedEx).then(function () {
+          if (existing) {
+            Object.assign(existing, savedEx);
+          } else {
+            appState.customExercises.push(savedEx);
+          }
+          selectedEx = savedEx;
+          uniSel.value = savedEx.isUnilateral ? 'yes' : 'no';
+          resetCeForm();
+          renderCeManageList();
           root.querySelector('#wTypeTabs button[data-wtype="strength"]').click();
           renderExList('');
           updateStrengthPreview();
-          showToast('已保存到自定义动作库');
+          showToast(existing ? '已更新自定义动作' : '已保存到自定义动作库');
         });
       });
+      renderCeManageList();
 
       // Cardio logic (ACSM speed/pace + incline)
       var actSel = root.querySelector('#wcActivity');
@@ -1314,6 +1495,8 @@
         if (editingWorkout.durationMin) durInput.value = editingWorkout.durationMin;
         if (typeof editingWorkout.manualNetKcal === 'number') manInput.value = editingWorkout.manualNetKcal;
         root.querySelector('#btnSaveStrength').textContent = '保存力量修改';
+      } else {
+        uniSel.value = initPreset.isUnilateral ? 'yes' : 'no';
       }
       updateStrengthPreview();
       updateCardioModeUI();
@@ -1439,15 +1622,74 @@
   // =========================================================================
   // TAB 5: 7-DAY CYCLE (Unlimited History) & SETTINGS
   // =========================================================================
-  function renderDeltaText(cur, prev, unit, lowerIsBetter) {
+  function renderDeltaText(cur, prev, unit, prefMode) {
     if (cur == null || prev == null) return '<span class="delta-neutral">上周期 —</span>';
     var diff = Math.round((cur - prev) * 10) / 10;
     if (diff === 0) return '<span class="delta-neutral">持平</span>';
     var sign = diff > 0 ? '+' : '';
-    var cls = lowerIsBetter
-      ? (diff < 0 ? 'delta-down' : 'delta-up')
-      : (diff > 0 ? 'delta-down' : 'delta-up');
+    var cls = 'delta-neutral';
+    if (prefMode === true || prefMode === 'lower') {
+      cls = diff < 0 ? 'delta-down' : 'delta-up';
+    } else if (prefMode === false || prefMode === 'higher') {
+      cls = diff > 0 ? 'delta-down' : 'delta-up';
+    } else if (prefMode === 'maintain') {
+      cls = Math.abs(diff) <= 0.5 ? 'delta-down' : 'delta-neutral';
+    }
     return '<span class="' + cls + ' num">较上周期 ' + sign + diff + (unit || '') + '</span>';
+  }
+
+  function renderCalorieSvg(dailySummaries, cutoffDate) {
+    var hasAny = dailySummaries.some(function (d) { return (!cutoffDate || d.date <= cutoffDate) && d.intakeKcal > 0; });
+    if (!hasAny) return '<div class="empty-state">本周期暂无饮食热量记录</div>';
+
+    var w = 360;
+    var h = 122;
+    var padX = 24;
+    var topY = 20;
+    var botY = h - 18;
+    var chartH = botY - topY;
+
+    var maxVal = 2200;
+    dailySummaries.forEach(function (d) {
+      if (cutoffDate && d.date > cutoffDate) return;
+      if (d.intakeKcal > maxVal) maxVal = d.intakeKcal;
+      if (d.targets && d.targets.targetKcal > maxVal) maxVal = d.targets.targetKcal;
+    });
+    maxVal = Math.ceil(maxVal * 1.12 / 100) * 100;
+
+    var avgTarget = Math.round(dailySummaries.reduce(function (a, d) {
+      return a + (d.targets ? d.targets.targetKcal : 0);
+    }, 0) / dailySummaries.length);
+    var targetY = (botY - (avgTarget / maxVal) * chartH).toFixed(1);
+
+    var slotW = (w - padX * 2) / 7;
+    var barW = 22;
+
+    var bars = dailySummaries.map(function (d, idx) {
+      var cx = padX + slotW * idx + slotW / 2;
+      var dayLbl = '<text x="' + cx.toFixed(1) + '" y="' + (h - 3) + '" fill="var(--text-muted)" font-size="9" text-anchor="middle">' + d.date.slice(8) + '日</text>';
+      if ((cutoffDate && d.date > cutoffDate) || d.intakeKcal <= 0) {
+        return '<rect x="' + (cx - barW / 2).toFixed(1) + '" y="' + (botY - 3) + '" width="' + barW + '" height="3" rx="1.5" fill="rgba(148,163,184,0.16)" />' + dayLbl;
+      }
+      var bh = Math.max(4, (d.intakeKcal / maxVal) * chartH);
+      var by = botY - bh;
+      var overTarget = d.targets && d.intakeKcal > d.targets.targetKcal * 1.08;
+      var fill = !d.isDietComplete
+        ? 'var(--accent-amber)'
+        : overTarget
+          ? 'var(--accent-rose)'
+          : 'var(--accent-teal)';
+      var opacity = d.isDietComplete ? '0.92' : '0.55';
+      return '<rect x="' + (cx - barW / 2).toFixed(1) + '" y="' + by.toFixed(1) + '" width="' + barW + '" height="' + bh.toFixed(1) + '" rx="4" fill="' + fill + '" fill-opacity="' + opacity + '" />' +
+        '<text x="' + cx.toFixed(1) + '" y="' + Math.max(11, by - 4).toFixed(1) + '" fill="var(--text-secondary)" font-size="8.5" text-anchor="middle">' + d.intakeKcal + '</text>' +
+        dayLbl;
+    }).join('');
+
+    return '<svg class="chart-svg" viewBox="0 0 ' + w + ' ' + h + '" role="img" aria-label="7天热量摄入柱状图">' +
+      '<line x1="' + padX + '" y1="' + targetY + '" x2="' + (w - padX) + '" y2="' + targetY + '" stroke="var(--text-muted)" stroke-width="1" stroke-dasharray="4 3" opacity="0.65" />' +
+      '<text x="' + (w - padX) + '" y="' + Math.max(10, Number(targetY) - 4) + '" fill="var(--text-muted)" font-size="8.5" text-anchor="end">目标 ≈ ' + avgTarget + '</text>' +
+      bars +
+    '</svg>';
   }
 
   function renderWeightSvg(dailySummaries, cutoffDate) {
@@ -1497,8 +1739,14 @@
 
     var cur = Calc.summarizeCycle(curRange.startDate, curRange.endDate, ui.todayDate, appState);
     var prev = Calc.summarizeCycle(prevStart, prevEnd, ui.todayDate, appState);
-    var curProfile = Calc.getEffectiveProfile(ui.todayDate, appState.profileSnapshots);
+    var profileRefDate = cur.isInProgress ? ui.todayDate : cur.endDate;
+    var curProfile = Calc.getEffectiveProfile(profileRefDate, appState.profileSnapshots);
     var goalInfo = Calc.GOAL_DEFAULTS[curProfile.goalMode] || Calc.GOAL_DEFAULTS.maintain;
+    var weightDeltaMode = curProfile.goalMode === 'fat_loss'
+      ? 'lower'
+      : curProfile.goalMode === 'muscle_gain'
+        ? 'higher'
+        : 'maintain';
 
     var circRows = [
       { key: 'waistCm', name: '腰围' },
@@ -1556,7 +1804,7 @@
         '<div class="mini-card">' +
           '<div class="mini-label">7天体重均值（已记 ' + cur.weightLoggedDays + '/7 天）</div>' +
           '<div class="mini-big num">' + (cur.avgWeightKg != null ? cur.avgWeightKg + ' kg' : '—') + '</div>' +
-          '<div class="mini-sub">' + renderDeltaText(cur.avgWeightKg, prev.avgWeightKg, ' kg', curProfile.goalMode === 'fat_loss') + '</div>' +
+          '<div class="mini-sub">' + renderDeltaText(cur.avgWeightKg, prev.avgWeightKg, ' kg', weightDeltaMode) + '</div>' +
         '</div>' +
         '<div class="mini-card">' +
           '<div class="mini-label">体脂均值（已记 ' + cur.bodyFatLoggedDays + '/7 天）</div>' +
@@ -1579,6 +1827,11 @@
           '<div class="mini-big num">' + cur.workoutDays + ' <span style="font-size:12px;color:var(--text-secondary)">天</span></div>' +
           '<div class="mini-sub num">净消耗 ' + cur.totalNetExerciseKcal + ' kcal<br/>总容量 ' + cur.totalStrengthVolumeKg + ' kg</div>' +
         '</div>' +
+      '</section>' +
+
+      '<section class="card">' +
+        '<div class="card-header"><h3 class="card-title">本周期每日热量摄入</h3><span class="card-subtitle">虚线为目标 · 半透明为未完暂估</span></div>' +
+        renderCalorieSvg(cur.dailySummaries, cur.isInProgress ? ui.todayDate : null) +
       '</section>' +
 
       '<section class="card">' +
@@ -1633,27 +1886,36 @@
             '<option value="maintain"' + (cur.goalMode === 'maintain' ? ' selected' : '') + '>维持（收支平衡）</option>' +
           '</select>' +
         '</div>' +
-        '<div class="form-field"><label>日常活动系数（仅 NEAT）</label>' +
+        '<div class="form-field"><label>性别</label>' +
+          '<select class="input" id="pGender">' +
+            '<option value="male"' + (cur.gender === 'male' ? ' selected' : '') + '>男</option>' +
+            '<option value="female"' + (cur.gender === 'female' ? ' selected' : '') + '>女</option>' +
+          '</select>' +
+        '</div>' +
+        '<div class="form-field full"><label>日常活动系数（仅 NEAT）</label>' +
           '<select class="input" id="pActivity">' +
             Calc.ACTIVITY_LEVELS.map(function (a) {
-              return '<option value="' + a.value + '"' + (cur.activityFactor === a.value ? ' selected' : '') + '>' + a.value + ' · ' + a.label + '</option>';
+              return '<option value="' + a.value + '"' + (cur.activityFactor === a.value ? ' selected' : '') + '>' + a.value + ' · ' + a.label + '（' + a.desc + '）</option>';
             }).join('') +
           '</select>' +
         '</div>' +
-        '<div class="form-field"><label>身高 (cm)</label><input class="input num" id="pHeight" type="number" value="' + escapeHtml(cur.heightCm) + '" /></div>' +
-        '<div class="form-field"><label>年龄</label><input class="input num" id="pAge" type="number" value="' + escapeHtml(cur.age) + '" /></div>' +
+        '<div class="form-field"><label>身高 (cm)</label><input class="input num" id="pHeight" type="number" min="100" max="240" value="' + escapeHtml(cur.heightCm) + '" /></div>' +
+        '<div class="form-field"><label>年龄</label><input class="input num" id="pAge" type="number" min="12" max="100" value="' + escapeHtml(cur.age) + '" /></div>' +
+        '<div class="form-field"><label>初始/基准体重 (kg)</label><input class="input num" id="pInitWeight" type="number" step="0.1" min="25" max="250" value="' + escapeHtml(cur.initialWeightKg) + '" /></div>' +
         '<div class="form-field"><label>自定义热量差值 (kcal，可选)</label><input class="input num" id="pCustomDelta" type="number" value="' + (cur.customKcalDelta != null ? escapeHtml(cur.customKcalDelta) : '') + '" placeholder="留空用默认值" /></div>' +
         '<div class="form-field"><label>自定义蛋白质目标 (g，可选)</label><input class="input num" id="pCustomPro" type="number" min="0" value="' + (cur.customProteinG != null ? escapeHtml(cur.customProteinG) : '') + '" placeholder="默认 ' + curTargets.proteinG + 'g" /></div>' +
-        '<div class="form-field full"><label>自定义脂肪目标 (g，可选)</label><input class="input num" id="pCustomFat" type="number" min="0" value="' + (cur.customFatG != null ? escapeHtml(cur.customFatG) : '') + '" placeholder="默认 ' + curTargets.fatG + 'g" /></div>' +
+        '<div class="form-field"><label>自定义脂肪目标 (g，可选)</label><input class="input num" id="pCustomFat" type="number" min="0" value="' + (cur.customFatG != null ? escapeHtml(cur.customFatG) : '') + '" placeholder="默认 ' + curTargets.fatG + 'g" /></div>' +
       '</div>' +
       '<div id="pValidationMsg"></div>' +
-      '<button type="button" class="btn btn-primary btn-block" id="btnSaveProfile">保存新目标快照（今日起生效）</button>';
+      '<button type="button" class="btn btn-primary btn-block" id="btnSaveProfile">保存目标配置（今日起生效）</button>';
 
     openSheet('个人档案与目标设置', html, function (root) {
       var modeEl = root.querySelector('#pGoalMode');
+      var genderEl = root.querySelector('#pGender');
       var actEl = root.querySelector('#pActivity');
       var hEl = root.querySelector('#pHeight');
       var ageEl = root.querySelector('#pAge');
+      var initWEl = root.querySelector('#pInitWeight');
       var deltaEl = root.querySelector('#pCustomDelta');
       var proEl = root.querySelector('#pCustomPro');
       var fatEl = root.querySelector('#pCustomFat');
@@ -1661,11 +1923,12 @@
       var saveBtn = root.querySelector('#btnSaveProfile');
 
       function buildDraft() {
+        var initW = initWEl.value.trim() === '' ? NaN : Number(initWEl.value);
         return {
-          gender: cur.gender,
-          age: Number(ageEl.value) || cur.age,
-          heightCm: Number(hEl.value) || cur.heightCm,
-          initialWeightKg: cur.initialWeightKg,
+          gender: genderEl.value,
+          age: ageEl.value.trim() === '' ? NaN : Math.round(Number(ageEl.value)),
+          heightCm: hEl.value.trim() === '' ? NaN : Number(hEl.value),
+          initialWeightKg: initW,
           activityFactor: Number(actEl.value) || 1.3,
           goalMode: modeEl.value,
           customKcalDelta: deltaEl.value.trim() !== '' ? Number(deltaEl.value) : null,
@@ -1683,7 +1946,8 @@
           saveBtn.style.opacity = '0.45';
           return null;
         }
-        var t = Calc.calculateDailyTargets(draft, effW, 0);
+        var curEffW = Calc.getEffectiveWeight(ui.todayDate, appState.bodyLogs, draft.initialWeightKg);
+        var t = Calc.calculateDailyTargets(draft, curEffW, 0);
         var check = Calc.validateMacroTargets(t.targetKcal, t.proteinG, t.fatG);
         if (!check.valid) {
           msgEl.innerHTML = '<div class="alert-box alert-rose">' + escapeHtml(check.message) + '</div>';
@@ -1700,7 +1964,7 @@
         return draft;
       }
 
-      [modeEl, actEl, hEl, ageEl, deltaEl, proEl, fatEl].forEach(function (el) {
+      [modeEl, genderEl, actEl, hEl, ageEl, initWEl, deltaEl, proEl, fatEl].forEach(function (el) {
         el.addEventListener('input', validateDraft);
         el.addEventListener('change', validateDraft);
       });
@@ -1709,15 +1973,18 @@
         var draft = validateDraft();
         if (!draft) return;
         var ts = nowIso();
+        var sameDaySnap = (appState.profileSnapshots || []).find(function (p) {
+          return p.effectiveDate === ui.todayDate;
+        });
         var snap = Object.assign({
-          id: uuid(),
+          id: sameDaySnap ? sameDaySnap.id : uuid(),
           effectiveDate: ui.todayDate,
-          createdAt: ts,
+          createdAt: sameDaySnap ? sameDaySnap.createdAt : ts,
           updatedAt: ts
         }, draft);
         DB.putRecord(dbConn, 'profileSnapshots', snap)
           .then(function () { closeSheet(); return reloadFromDB(); })
-          .then(function () { showToast('已保存新目标快照（今日起生效）'); });
+          .then(function () { showToast('已保存目标配置（今日起生效）'); });
       });
 
       validateDraft();
@@ -1874,7 +2141,7 @@
       btn.addEventListener('click', function () {
         var target = btn.dataset.quick;
         if (target === 'diet') {
-          openAddFoodSheet('dinner');
+          openAddFoodSheet(Calc.suggestMealTypeByHour(new Date().getHours()));
         } else if (target === 'workout') {
           openAddWorkoutSheet();
         } else if (target === 'body') {
@@ -2046,9 +2313,13 @@
 
         var ts = nowIso();
         var existing = appState.bodyLogs.find(function (b) { return b.date === ui.activeDate; });
+        var cleanPayload = {};
+        Object.keys(payload).forEach(function (k) {
+          cleanPayload[k] = payload[k] === undefined ? null : payload[k];
+        });
         var rec = existing
-          ? Object.assign({}, existing, payload, { updatedAt: ts })
-          : Object.assign({ id: uuid(), date: ui.activeDate, createdAt: ts, updatedAt: ts }, payload);
+          ? Object.assign({}, existing, cleanPayload, { armCm: null, thighCm: null, updatedAt: ts })
+          : Object.assign({ id: uuid(), date: ui.activeDate, createdAt: ts, updatedAt: ts }, cleanPayload);
 
         DB.putRecord(dbConn, 'bodyLogs', rec)
           .then(reloadFromDB)
@@ -2168,14 +2439,41 @@
     if (expBtn) {
       expBtn.addEventListener('click', function () {
         var exportData = Object.assign({ exportedAt: nowIso() }, appState);
-        var blob = new Blob([JSON.stringify(exportData, null, 2)], { type: 'application/json' });
-        var url = URL.createObjectURL(blob);
-        var a = document.createElement('a');
-        a.href = url;
-        a.download = 'fitpulse-backup-' + ui.todayDate + '.json';
-        a.click();
-        URL.revokeObjectURL(url);
-        showToast('已导出 JSON 备份文件');
+        var jsonText = JSON.stringify(exportData, null, 2);
+        var fileName = 'fitpulse-backup-' + ui.todayDate + '.json';
+
+        function fallbackDownload() {
+          var blob = new Blob([jsonText], { type: 'application/json' });
+          var url = URL.createObjectURL(blob);
+          var a = document.createElement('a');
+          a.href = url;
+          a.download = fileName;
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
+          showToast('已导出 JSON 备份文件');
+        }
+
+        var isStandalone = Boolean(
+          (window.navigator && window.navigator.standalone === true) ||
+          (typeof window.matchMedia === 'function' && window.matchMedia('(display-mode: standalone)').matches)
+        );
+        if (isStandalone && typeof File === 'function' && navigator.canShare && typeof navigator.share === 'function') {
+          try {
+            var shareFile = new File([jsonText], fileName, { type: 'application/json' });
+            if (navigator.canShare({ files: [shareFile] })) {
+              navigator.share({ files: [shareFile], title: 'FitPulse 数据备份' })
+                .then(function () { showToast('备份文件已分享/保存'); })
+                .catch(function (err) {
+                  if (err && err.name === 'AbortError') return;
+                  fallbackDownload();
+                });
+              return;
+            }
+          } catch (_) {}
+        }
+        fallbackDownload();
       });
     }
 
@@ -2228,6 +2526,10 @@
     dateNavBar.style.display = 'flex';
     mainTabBar.style.display = 'grid';
     activeDateLabel.textContent = formatShortDate(ui.activeDate);
+    var jumpInput = document.getElementById('dateJumpInput');
+    if (jumpInput) jumpInput.value = ui.activeDate;
+    var backTodayBtn = document.getElementById('btnBackToday');
+    if (backTodayBtn) backTodayBtn.style.display = ui.activeDate === ui.todayDate ? 'none' : 'inline-flex';
 
     if (ui.tab === 'today') {
       mainView.innerHTML = renderTodayTab();
@@ -2266,12 +2568,28 @@
     }
   }
 
+  // Auto-advance business todayDate across midnight when app stays open in background
+  function syncTodayDate() {
+    var latestToday = Calc.formatDateStr(new Date());
+    if (latestToday !== ui.todayDate) {
+      var wasViewingToday = ui.activeDate === ui.todayDate;
+      ui.todayDate = latestToday;
+      if (wasViewingToday) ui.activeDate = latestToday;
+      render();
+    }
+  }
+
   syncStandaloneViewportHeight();
   window.addEventListener('resize', syncStandaloneViewportHeight);
   window.addEventListener('orientationchange', syncStandaloneViewportHeight);
-  window.addEventListener('pageshow', syncStandaloneViewportHeight);
+  window.addEventListener('pageshow', function () { syncStandaloneViewportHeight(); syncTodayDate(); });
+  window.addEventListener('focus', syncTodayDate);
+  setInterval(syncTodayDate, 60000);
   document.addEventListener('visibilitychange', function () {
-    if (!document.hidden) syncStandaloneViewportHeight();
+    if (!document.hidden) {
+      syncStandaloneViewportHeight();
+      syncTodayDate();
+    }
   });
 
   // Global navigation & sheet controls
@@ -2288,6 +2606,29 @@
     ui.activeDate = Calc.addDays(ui.activeDate, 1);
     render();
   });
+
+  var dateJumpEl = document.getElementById('dateJumpInput');
+  if (dateJumpEl) {
+    dateJumpEl.addEventListener('click', function () {
+      if (typeof dateJumpEl.showPicker === 'function') {
+        try { dateJumpEl.showPicker(); } catch (_) {}
+      }
+    });
+    dateJumpEl.addEventListener('change', function () {
+      if (dateJumpEl.value && /^\d{4}-\d{2}-\d{2}$/.test(dateJumpEl.value)) {
+        ui.activeDate = dateJumpEl.value;
+        render();
+      }
+    });
+  }
+
+  var backTodayEl = document.getElementById('btnBackToday');
+  if (backTodayEl) {
+    backTodayEl.addEventListener('click', function () {
+      ui.activeDate = ui.todayDate;
+      render();
+    });
+  }
 
   document.getElementById('sheetCloseBtn').addEventListener('click', closeSheet);
   sheet.addEventListener('click', function (e) {

@@ -423,6 +423,50 @@
     assertEqual(Math.round(coconut.kcalPer100g * coconut.unitGrams / 100), 176, 'luckin coconut latte 450ml ~176 kcal');
   });
 
+  // 22. NEAT breakdown, date-unique merge deduplication, lossless diet scaling & smart helpers
+  test('NEAT breakdown sums to TDEE, merge deduplicates same-date records, and diet scaling is drift-free', function () {
+    var prof = { gender: 'male', age: 26, heightCm: 175, activityFactor: 1.3, goalMode: 'fat_loss' };
+    var t = Calc.calculateDailyTargets(prof, 72, 150);
+    assertEqual(t.bmr + t.neatKcal + 150, t.tdee, 'bmr + neat + exercise === tdee');
+
+    // Same-date bodyLogs with different UUIDs deduplicate to newer updatedAt
+    var mergedBodies = Calc.mergeTableById(
+      [{ id: 'b-old', date: '2026-12-04', weightKg: 73.0, updatedAt: '2026-12-04T07:00:00Z' }],
+      [{ id: 'b-new', date: '2026-12-04', weightKg: 72.4, updatedAt: '2026-12-04T09:00:00Z' }],
+      'bodyLogs'
+    );
+    assertEqual(mergedBodies.length, 1, 'same-date bodyLogs deduplicated');
+    assertEqual(mergedBodies[0].weightKg, 72.4, 'kept newer bodyLog');
+
+    // Lossless scaling from small 10g portion (where rounded kcal was 0) up to 400g
+    var smallCoffee = { foodId: 'food-americano', foodName: '冰美式咖啡（无糖）', grams: 10, kcal: 0, proteinG: 0, carbsG: 0, fatG: 0 };
+    var catCoffee = { id: 'food-americano', name: '冰美式咖啡（无糖）', kcalPer100g: 2, proteinPer100g: 0.1, carbsPer100g: 0, fatPer100g: 0 };
+    var scaled = Calc.scaleDietRecord(smallCoffee, 400, catCoffee);
+    assertEqual(scaled.kcal, 8, '400g americano recovers exact 8 kcal without 0-multiplication drift');
+
+    // Smart meal suggestion by hour
+    assertEqual(Calc.suggestMealTypeByHour(8), 'breakfast');
+    assertEqual(Calc.suggestMealTypeByHour(12), 'lunch');
+    assertEqual(Calc.suggestMealTypeByHour(19), 'dinner');
+    assertEqual(Calc.suggestMealTypeByHour(15), 'snack');
+
+    // Recent food IDs & last strength workout lookup
+    var recIds = Calc.getRecentFoodIds([
+      { foodId: 'f1', date: '2026-12-01', updatedAt: '2026-12-01T08:00:00Z' },
+      { foodId: 'f2', date: '2026-12-03', updatedAt: '2026-12-03T08:00:00Z' },
+      { foodId: 'f1', date: '2026-12-02', updatedAt: '2026-12-02T08:00:00Z' }
+    ], 5);
+    assertEqual(recIds[0], 'f2');
+    assertEqual(recIds[1], 'f1');
+    assertEqual(recIds.length, 2);
+
+    var lastWo = Calc.getLastStrengthWorkout('杠铃深蹲', [
+      { type: 'strength', name: '杠铃深蹲', date: '2026-12-01', sets: [{ weightKg: 80, reps: 8 }], updatedAt: '2026-12-01T18:00:00Z' },
+      { type: 'strength', name: '杠铃深蹲', date: '2026-12-03', sets: [{ weightKg: 85, reps: 8 }], updatedAt: '2026-12-03T18:00:00Z' }
+    ]);
+    assertEqual(lastWo.sets[0].weightKg, 85);
+  });
+
   function renderResults() {
     var passed = results.filter(function (r) { return r.pass; }).length;
     var failed = results.length - passed;

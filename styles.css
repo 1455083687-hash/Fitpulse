@@ -155,12 +155,42 @@ body {
   color: var(--text-primary);
 }
 
+.date-picker-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+}
+
+.date-jump-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+  border: none;
+  padding: 0;
+  margin: 0;
+}
+
 .date-label {
   font-size: 12px;
   font-weight: 500;
   color: var(--text-primary);
   padding: 0 4px;
   white-space: nowrap;
+}
+
+.date-nav button.date-today-btn {
+  width: auto;
+  height: 22px;
+  border-radius: 999px;
+  padding: 0 8px;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--accent-teal-soft);
+  color: var(--accent-teal);
 }
 
 /* Main Content */

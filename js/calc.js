@@ -160,7 +160,9 @@
   function calculateDailyTargets(profile, effectiveWeightKg, netExerciseKcal) {
     var defaults = GOAL_DEFAULTS[profile.goalMode] || GOAL_DEFAULTS.maintain;
     var bmr = calculateBMR(profile, effectiveWeightKg);
-    var tdee = calculateTDEE(bmr, profile.activityFactor, netExerciseKcal);
+    var roundedNetEx = round0(netExerciseKcal || 0);
+    var tdee = calculateTDEE(bmr, profile.activityFactor, roundedNetEx);
+    var neatKcal = tdee - bmr - roundedNetEx;
     var delta = typeof profile.customKcalDelta === 'number' ? profile.customKcalDelta : defaults.kcalDelta;
     var targetKcal = round0(tdee + delta);
     var lowKcalWarning = targetKcal < round0(bmr * 0.85);
@@ -176,6 +178,7 @@
 
     return {
       bmr: bmr,
+      neatKcal: neatKcal,
       tdee: tdee,
       targetKcal: targetKcal,
       proteinG: proteinG,
@@ -414,6 +417,16 @@
     return { startDate: monday, endDate: addDays(monday, 6), mode: 'natural_week' };
   }
 
+  function pickLatestForDate(list, dateKey, dateVal) {
+    var matches = (list || []).filter(function (x) { return x && x[dateKey] === dateVal; });
+    if (matches.length === 0) return null;
+    if (matches.length === 1) return matches[0];
+    matches.sort(function (a, b) {
+      return (a.updatedAt || '') < (b.updatedAt || '') ? 1 : -1;
+    });
+    return matches[0];
+  }
+
   /**
    * Summarize a single day's metrics.
    */
@@ -444,7 +457,7 @@
     }
 
     var targets = calculateDailyTargets(profile, effectiveWeightKg, netExerciseKcal);
-    var completionRec = state.dietCompletions.find(function (c) { return c.date === dateStr; });
+    var completionRec = pickLatestForDate(state.dietCompletions, 'date', dateStr);
     var hasDietLogs = dayMeals.length > 0;
     var isDietComplete = Boolean(completionRec && completionRec.isComplete && hasDietLogs);
     var netBalanceKcal = round0(intakeKcal - targets.tdee);
@@ -459,7 +472,7 @@
       if (daySleeps[k].isMain) mainSleep = daySleeps[k];
     }
 
-    var dayBody = state.bodyLogs.find(function (b) { return b.date === dateStr; }) || null;
+    var dayBody = pickLatestForDate(state.bodyLogs, 'date', dateStr);
 
     return {
       date: dateStr,
@@ -809,8 +822,10 @@
 
   /**
    * Merge records by globally unique id, keeping the one with newer updatedAt.
+   * For date-unique stores (bodyLogs, dietCompletions, profileSnapshots), also
+   * deduplicate same-date records with different UUIDs by keeping newer updatedAt.
    */
-  function mergeTableById(existingList, incomingList) {
+  function mergeTableById(existingList, incomingList, storeName) {
     var map = {};
     for (var i = 0; i < existingList.length; i++) {
       map[existingList[i].id] = existingList[i];
@@ -822,7 +837,126 @@
         map[inc.id] = inc;
       }
     }
-    return Object.keys(map).map(function (k) { return map[k]; });
+    var merged = Object.keys(map).map(function (k) { return map[k]; });
+
+    var uniqueDateField = storeName === 'bodyLogs' || storeName === 'dietCompletions'
+      ? 'date'
+      : storeName === 'profileSnapshots'
+        ? 'effectiveDate'
+        : null;
+
+    if (!uniqueDateField) return merged;
+
+    var byDate = {};
+    for (var m = 0; m < merged.length; m++) {
+      var item = merged[m];
+      var dKey = item[uniqueDateField];
+      if (!dKey) continue;
+      var prev = byDate[dKey];
+      if (!prev || (item.updatedAt || '') > (prev.updatedAt || '')) {
+        byDate[dKey] = item;
+      }
+    }
+    return Object.keys(byDate).map(function (dk) { return byDate[dk]; });
+  }
+
+  /**
+   * Suggest mealType based on local hour (0..23).
+   */
+  function suggestMealTypeByHour(hour) {
+    var h = Number(hour);
+    if (!Number.isFinite(h)) return 'lunch';
+    if (h >= 5 && h < 10) return 'breakfast';
+    if (h >= 10 && h < 15) return 'lunch';
+    if (h >= 17 && h < 21) return 'dinner';
+    return 'snack';
+  }
+
+  /**
+   * Scale a diet log record to newGrams without rounding drift by preferring
+   * per-100g snapshot fields or matching catalogFood density before fallback.
+   */
+  function scaleDietRecord(item, newGrams, catalogFood) {
+    var g = Math.max(0, round0(Number(newGrams) || 0));
+    var ratio = g / 100;
+    var kcal100, pro100, carb100, fat100;
+
+    if (typeof item.kcalPer100g === 'number' && typeof item.proteinPer100g === 'number') {
+      kcal100 = item.kcalPer100g;
+      pro100 = item.proteinPer100g;
+      carb100 = item.carbsPer100g || 0;
+      fat100 = item.fatPer100g || 0;
+    } else if (catalogFood && catalogFood.name === item.foodName && typeof catalogFood.kcalPer100g === 'number') {
+      kcal100 = catalogFood.kcalPer100g;
+      pro100 = catalogFood.proteinPer100g;
+      carb100 = catalogFood.carbsPer100g;
+      fat100 = catalogFood.fatPer100g;
+    } else {
+      var base = item.grams > 0 ? item.grams : 100;
+      kcal100 = (item.kcal || 0) * (100 / base);
+      pro100 = (item.proteinG || 0) * (100 / base);
+      carb100 = (item.carbsG || 0) * (100 / base);
+      fat100 = (item.fatG || 0) * (100 / base);
+    }
+
+    return {
+      grams: g,
+      kcal: round0(kcal100 * ratio),
+      proteinG: round1(pro100 * ratio),
+      carbsG: round1(carb100 * ratio),
+      fatG: round1(fat100 * ratio),
+      kcalPer100g: round1(kcal100),
+      proteinPer100g: round1(pro100),
+      carbsPer100g: round1(carb100),
+      fatPer100g: round1(fat100)
+    };
+  }
+
+  /**
+   * Return up to `limit` unique foodIds ordered by most recent usage in dietLogs.
+   */
+  function getRecentFoodIds(dietLogs, limit) {
+    var max = limit || 16;
+    if (!Array.isArray(dietLogs) || dietLogs.length === 0) return [];
+    var sorted = dietLogs.slice().sort(function (a, b) {
+      if (a.date !== b.date) return a.date < b.date ? 1 : -1;
+      return (a.updatedAt || '') < (b.updatedAt || '') ? 1 : -1;
+    });
+    var seen = {};
+    var out = [];
+    for (var i = 0; i < sorted.length; i++) {
+      var fid = sorted[i].foodId;
+      if (fid && !seen[fid]) {
+        seen[fid] = true;
+        out.push(fid);
+        if (out.length >= max) break;
+      }
+    }
+    return out;
+  }
+
+  /**
+   * Find the most recent strength workout matching exerciseName and return cloned sets/config.
+   */
+  function getLastStrengthWorkout(exerciseName, workoutLogs) {
+    if (!exerciseName || !Array.isArray(workoutLogs)) return null;
+    var matches = workoutLogs.filter(function (w) {
+      return w && w.type === 'strength' && w.name === exerciseName && Array.isArray(w.sets) && w.sets.length > 0;
+    });
+    if (matches.length === 0) return null;
+    matches.sort(function (a, b) {
+      if (a.date !== b.date) return a.date < b.date ? 1 : -1;
+      return (a.updatedAt || '') < (b.updatedAt || '') ? 1 : -1;
+    });
+    var latest = matches[0];
+    return {
+      date: latest.date,
+      isUnilateral: Boolean(latest.isUnilateral),
+      durationMin: latest.durationMin || 0,
+      sets: latest.sets.map(function (s) {
+        return { weightKg: s.weightKg, reps: s.reps };
+      })
+    };
   }
 
   /**
@@ -882,6 +1016,10 @@
     summarizeCycle: summarizeCycle,
     validateBackupPayload: validateBackupPayload,
     mergeTableById: mergeTableById,
-    computeStandaloneAppHeight: computeStandaloneAppHeight
+    computeStandaloneAppHeight: computeStandaloneAppHeight,
+    suggestMealTypeByHour: suggestMealTypeByHour,
+    scaleDietRecord: scaleDietRecord,
+    getRecentFoodIds: getRecentFoodIds,
+    getLastStrengthWorkout: getLastStrengthWorkout
   };
 });

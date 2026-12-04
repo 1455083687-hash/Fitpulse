@@ -143,8 +143,12 @@
             }
             ENTITY_STORES.forEach(function (storeName) {
               var incoming = Array.isArray(payload[storeName]) ? payload[storeName] : [];
-              var merged = Calc.mergeTableById(existing[storeName] || [], incoming);
+              var existList = existing[storeName] || [];
+              var merged = Calc.mergeTableById(existList, incoming, storeName);
               var os = tx.objectStore(storeName);
+              if (storeName === 'bodyLogs' || storeName === 'dietCompletions' || storeName === 'profileSnapshots') {
+                os.clear();
+              }
               merged.forEach(function (rec) { os.put(rec); });
             });
           } catch (err) {

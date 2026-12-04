@@ -23,8 +23,12 @@
       </div>
       <div class="date-nav" id="dateNavBar" aria-label="业务日期切换">
         <button type="button" id="btnPrevDate" title="前一天" aria-label="前一天">‹</button>
-        <span class="date-label num" id="activeDateLabel">--/--</span>
+        <label class="date-picker-wrap" title="点击选择任意日期">
+          <span class="date-label num" id="activeDateLabel">--/--</span>
+          <input type="date" id="dateJumpInput" class="date-jump-input" aria-label="跳转日期" />
+        </label>
         <button type="button" id="btnNextDate" title="后一天" aria-label="后一天">›</button>
+        <button type="button" class="date-today-btn" id="btnBackToday" style="display:none" title="回到今日">回今日</button>
       </div>
     </header>
 
