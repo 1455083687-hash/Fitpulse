@@ -1277,9 +1277,10 @@
           updatedAt: ts
         };
         if (act.inputMode === 'acsm') {
-          var sp = Number(speedEl.value) || 0;
-          var inc = Math.max(0, Number(inclineEl.value) || 0);
-          if (sp <= 0) return showToast('请输入大于 0 的速度或配速');
+          var sp = Number(speedEl.value);
+          var inc = Number(inclineEl.value);
+          if (!Number.isFinite(sp) || sp < 1 || sp > 30) return showToast('速度需在 1 ~ 30 km/h 之间');
+          if (!Number.isFinite(inc) || inc < 0 || inc > 35) return showToast('坡度需在 0% ~ 35% 之间');
           rec.acsmMode = act.acsmMode;
           rec.speedKmh = sp;
           rec.inclinePct = inc;
@@ -1350,13 +1351,15 @@
           '<span class="card-subtitle">围度按需选填</span>' +
         '</div>' +
         '<div class="form-grid">' +
-          '<div class="form-field"><label>体重 (kg)</label><input class="input num" id="inWeight" type="number" step="0.1" min="0" value="' + (existingBody.weightKg != null ? escapeHtml(existingBody.weightKg) : '') + '" placeholder="如 75.2" /></div>' +
-          '<div class="form-field"><label>体脂率 (%)</label><input class="input num" id="inBodyFat" type="number" step="0.1" min="0" value="' + (existingBody.bodyFatPct != null ? escapeHtml(existingBody.bodyFatPct) : '') + '" placeholder="如 18.8" /></div>' +
-          '<div class="form-field"><label>腰围 (cm)</label><input class="input num" id="inWaist" type="number" step="0.1" min="0" value="' + (existingBody.waistCm != null ? escapeHtml(existingBody.waistCm) : '') + '" placeholder="选填" /></div>' +
-          '<div class="form-field"><label>胸围 (cm)</label><input class="input num" id="inChest" type="number" step="0.1" min="0" value="' + (existingBody.chestCm != null ? escapeHtml(existingBody.chestCm) : '') + '" placeholder="选填" /></div>' +
-          '<div class="form-field"><label>臀围 (cm)</label><input class="input num" id="inHip" type="number" step="0.1" min="0" value="' + (existingBody.hipCm != null ? escapeHtml(existingBody.hipCm) : '') + '" placeholder="选填" /></div>' +
-          '<div class="form-field"><label>臂围 (cm)</label><input class="input num" id="inArm" type="number" step="0.1" min="0" value="' + (existingBody.armCm != null ? escapeHtml(existingBody.armCm) : '') + '" placeholder="选填" /></div>' +
-          '<div class="form-field full"><label>大腿围 (cm)</label><input class="input num" id="inThigh" type="number" step="0.1" min="0" value="' + (existingBody.thighCm != null ? escapeHtml(existingBody.thighCm) : '') + '" placeholder="选填" /></div>' +
+          '<div class="form-field"><label>体重 (kg，25~250)</label><input class="input num" id="inWeight" type="number" step="0.1" min="25" max="250" value="' + (existingBody.weightKg != null ? escapeHtml(existingBody.weightKg) : '') + '" placeholder="如 75.2" /></div>' +
+          '<div class="form-field"><label>体脂率 (%)</label><input class="input num" id="inBodyFat" type="number" step="0.1" min="3" max="60" value="' + (existingBody.bodyFatPct != null ? escapeHtml(existingBody.bodyFatPct) : '') + '" placeholder="如 18.8" /></div>' +
+          '<div class="form-field"><label>腰围 (cm)</label><input class="input num" id="inWaist" type="number" step="0.1" min="1" max="250" value="' + (existingBody.waistCm != null ? escapeHtml(existingBody.waistCm) : '') + '" placeholder="选填" /></div>' +
+          '<div class="form-field"><label>胸围 (cm)</label><input class="input num" id="inChest" type="number" step="0.1" min="1" max="250" value="' + (existingBody.chestCm != null ? escapeHtml(existingBody.chestCm) : '') + '" placeholder="选填" /></div>' +
+          '<div class="form-field"><label>臀围 (cm)</label><input class="input num" id="inHip" type="number" step="0.1" min="1" max="250" value="' + (existingBody.hipCm != null ? escapeHtml(existingBody.hipCm) : '') + '" placeholder="选填" /></div>' +
+          '<div class="form-field"><label>左臂围 (cm)</label><input class="input num" id="inLeftArm" type="number" step="0.1" min="1" max="250" value="' + (existingBody.leftArmCm != null ? escapeHtml(existingBody.leftArmCm) : (existingBody.armCm != null ? escapeHtml(existingBody.armCm) : '')) + '" placeholder="选填" /></div>' +
+          '<div class="form-field"><label>右臂围 (cm)</label><input class="input num" id="inRightArm" type="number" step="0.1" min="1" max="250" value="' + (existingBody.rightArmCm != null ? escapeHtml(existingBody.rightArmCm) : (existingBody.armCm != null ? escapeHtml(existingBody.armCm) : '')) + '" placeholder="选填" /></div>' +
+          '<div class="form-field"><label>左大腿围 (cm)</label><input class="input num" id="inLeftThigh" type="number" step="0.1" min="1" max="250" value="' + (existingBody.leftThighCm != null ? escapeHtml(existingBody.leftThighCm) : (existingBody.thighCm != null ? escapeHtml(existingBody.thighCm) : '')) + '" placeholder="选填" /></div>' +
+          '<div class="form-field full"><label>右大腿围 (cm)</label><input class="input num" id="inRightThigh" type="number" step="0.1" min="1" max="250" value="' + (existingBody.rightThighCm != null ? escapeHtml(existingBody.rightThighCm) : (existingBody.thighCm != null ? escapeHtml(existingBody.thighCm) : '')) + '" placeholder="选填" /></div>' +
         '</div>' +
         '<button type="button" class="btn btn-primary btn-block" style="margin-top:12px" id="btnSaveBody">保存当日身体数据</button>' +
       '</section>' +
@@ -1369,8 +1372,10 @@
               if (b.waistCm) circ.push('腰 ' + b.waistCm);
               if (b.chestCm) circ.push('胸 ' + b.chestCm);
               if (b.hipCm) circ.push('臀 ' + b.hipCm);
-              if (b.armCm) circ.push('臂 ' + b.armCm);
-              if (b.thighCm) circ.push('腿 ' + b.thighCm);
+              if (b.leftArmCm || b.rightArmCm) circ.push('臂 ' + (b.leftArmCm || '-') + '/' + (b.rightArmCm || '-'));
+              else if (b.armCm) circ.push('臂 ' + b.armCm);
+              if (b.leftThighCm || b.rightThighCm) circ.push('腿 ' + (b.leftThighCm || '-') + '/' + (b.rightThighCm || '-'));
+              else if (b.thighCm) circ.push('腿 ' + b.thighCm);
               return '<div class="item-row">' +
                 '<div class="item-main">' +
                   '<div class="item-title num">' + escapeHtml(b.date) + ' · <strong>' + (b.weightKg != null ? escapeHtml(b.weightKg) + ' kg' : '—') + '</strong>' + (b.bodyFatPct != null ? ' <span class="badge badge-muted">体脂 ' + escapeHtml(b.bodyFatPct) + '%</span>' : '') + '</div>' +
@@ -1443,10 +1448,11 @@
     return '<span class="' + cls + ' num">较上周期 ' + sign + diff + (unit || '') + '</span>';
   }
 
-  function renderWeightSvg(dailySummaries) {
+  function renderWeightSvg(dailySummaries, cutoffDate) {
     var pts = [];
     dailySummaries.forEach(function (d, i) {
-      if (d.bodyLog && typeof d.bodyLog.weightKg === 'number') {
+      if (cutoffDate && d.date > cutoffDate) return;
+      if (d.bodyLog && typeof d.bodyLog.weightKg === 'number' && d.bodyLog.weightKg >= 25 && d.bodyLog.weightKg <= 250) {
         pts.push({ idx: i, val: d.bodyLog.weightKg });
       }
     });
@@ -1496,8 +1502,10 @@
       { key: 'waistCm', name: '腰围' },
       { key: 'chestCm', name: '胸围' },
       { key: 'hipCm', name: '臀围' },
-      { key: 'armCm', name: '臂围' },
-      { key: 'thighCm', name: '大腿围' }
+      { key: 'leftArmCm', name: '左臂围' },
+      { key: 'rightArmCm', name: '右臂围' },
+      { key: 'leftThighCm', name: '左大腿围' },
+      { key: 'rightThighCm', name: '右大腿围' }
     ].map(function (c) {
       var vCur = cur.latestCircumferences[c.key];
       var vPrev = prev.latestCircumferences[c.key];
@@ -1573,7 +1581,7 @@
 
       '<section class="card">' +
         '<div class="card-header"><h3 class="card-title">本周期体重趋势</h3><span class="card-subtitle">缺测日自动跳过不补 0</span></div>' +
-        renderWeightSvg(cur.dailySummaries) +
+        renderWeightSvg(cur.dailySummaries, cur.isInProgress ? ui.todayDate : null) +
       '</section>' +
 
       '<section class="card">' +
@@ -2014,12 +2022,25 @@
           waistCm: numOrUndef('inWaist'),
           chestCm: numOrUndef('inChest'),
           hipCm: numOrUndef('inHip'),
-          armCm: numOrUndef('inArm'),
-          thighCm: numOrUndef('inThigh')
+          leftArmCm: numOrUndef('inLeftArm'),
+          rightArmCm: numOrUndef('inRightArm'),
+          leftThighCm: numOrUndef('inLeftThigh'),
+          rightThighCm: numOrUndef('inRightThigh')
         };
         var vals = Object.keys(payload).map(function (k) { return payload[k]; }).filter(function (v) { return v !== undefined; });
         if (vals.length === 0) return showToast('请至少填写一项身体指标');
-        if (vals.some(function (v) { return !Number.isFinite(v) || v < 0; })) return showToast('身体指标不能为负数');
+        if (vals.some(function (v) { return !Number.isFinite(v); })) return showToast('请输入合法数字');
+        if (payload.weightKg !== undefined && (payload.weightKg < 25 || payload.weightKg > 250)) {
+          return showToast('体重需在 25 ~ 250 kg 之间');
+        }
+        if (payload.bodyFatPct !== undefined && (payload.bodyFatPct < 3 || payload.bodyFatPct > 60)) {
+          return showToast('体脂率需在 3% ~ 60% 之间');
+        }
+        var circOnly = [payload.waistCm, payload.chestCm, payload.hipCm, payload.leftArmCm, payload.rightArmCm, payload.leftThighCm, payload.rightThighCm]
+          .filter(function (v) { return v !== undefined; });
+        if (circOnly.some(function (v) { return v <= 0 || v > 250; })) {
+          return showToast('围度数值需在 0 ~ 250 cm 之间');
+        }
 
         var ts = nowIso();
         var existing = appState.bodyLogs.find(function (b) { return b.date === ui.activeDate; });

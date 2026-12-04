@@ -218,12 +218,14 @@
     assertEqual(Calc.hasSleepOverlap('23:30', '07:05', existing, 's1'), false, 'editing self excluded');
   });
 
-  // 14. Profile numeric bounds validation
-  test('validateProfileInputs rejects out-of-range age, height, and custom delta', function () {
-    assertEqual(Calc.validateProfileInputs({ age: 26, heightCm: 176, initialWeightKg: 75, activityFactor: 1.3, customKcalDelta: -400 }).valid, true);
-    assertEqual(Calc.validateProfileInputs({ age: 5, heightCm: 176, initialWeightKg: 75, activityFactor: 1.3 }).valid, false, 'age too low');
-    assertEqual(Calc.validateProfileInputs({ age: 26, heightCm: 300, initialWeightKg: 75, activityFactor: 1.3 }).valid, false, 'height too high');
-    assertEqual(Calc.validateProfileInputs({ age: 26, heightCm: 176, initialWeightKg: 75, activityFactor: 1.3, customKcalDelta: -3000 }).valid, false, 'delta out of range');
+  // 14. Profile numeric bounds validation (including mode-specific customKcalDelta)
+  test('validateProfileInputs enforces age, height, weight, and mode-specific kcal delta bounds', function () {
+    assertEqual(Calc.validateProfileInputs({ goalMode: 'fat_loss', age: 26, heightCm: 176, initialWeightKg: 75, activityFactor: 1.3, customKcalDelta: -400 }).valid, true);
+    assertEqual(Calc.validateProfileInputs({ goalMode: 'fat_loss', age: 26, heightCm: 176, initialWeightKg: 75, activityFactor: 1.3, customKcalDelta: 200 }).valid, false, 'fat_loss rejects surplus');
+    assertEqual(Calc.validateProfileInputs({ goalMode: 'muscle_gain', age: 26, heightCm: 176, initialWeightKg: 75, activityFactor: 1.3, customKcalDelta: -200 }).valid, false, 'muscle_gain rejects deficit');
+    assertEqual(Calc.validateProfileInputs({ goalMode: 'muscle_gain', age: 26, heightCm: 176, initialWeightKg: 75, activityFactor: 1.3, customKcalDelta: 250 }).valid, true);
+    assertEqual(Calc.validateProfileInputs({ goalMode: 'fat_loss', age: 5, heightCm: 176, initialWeightKg: 75, activityFactor: 1.3 }).valid, false, 'age too low');
+    assertEqual(Calc.validateProfileInputs({ goalMode: 'fat_loss', age: 26, heightCm: 300, initialWeightKg: 75, activityFactor: 1.3 }).valid, false, 'height too high');
   });
 
   // 15. Nested backup field validation (sleep tags, strength sets, presetCombos)
@@ -249,6 +251,55 @@
     var badCombo = JSON.parse(JSON.stringify(base));
     badCombo.presetCombos = [{ id: 'c1', name: 'bad', mealType: 'lunch', items: [{ foodId: 'f1', grams: 0 }], updatedAt: '2026-12-01T00:00:00Z' }];
     assertEqual(Calc.validateBackupPayload(badCombo, 1).valid, false, 'zero-gram combo item rejected');
+  });
+
+  // 16. Real calendar date validation & cycleSettings validation
+  test('validateBackupPayload rejects nonexistent calendar dates and invalid cycleSettings', function () {
+    var base = {
+      schemaVersion: 1,
+      profileSnapshots: [{ id: 'p1', effectiveDate: '2026-12-01', gender: 'male', age: 26, heightCm: 176, initialWeightKg: 75, activityFactor: 1.3, goalMode: 'fat_loss', updatedAt: '2026-12-01T00:00:00Z' }],
+      dietLogs: [], dietCompletions: [], workoutLogs: [], bodyLogs: [], sleepLogs: []
+    };
+
+    var badDate = JSON.parse(JSON.stringify(base));
+    badDate.bodyLogs.push({ id: 'b1', date: '2026-02-31', weightKg: 75, updatedAt: '2026-12-01T00:00:00Z' });
+    assertEqual(Calc.validateBackupPayload(badDate, 1).valid, false, '2026-02-31 rejected');
+
+    var badCycle = JSON.parse(JSON.stringify(base));
+    badCycle.cycleSettings = { mode: 'custom_7d', customStartDate: '2026-02-30' };
+    assertEqual(Calc.validateBackupPayload(badCycle, 1).valid, false, 'invalid cycleSettings date rejected');
+
+    var zeroWeight = JSON.parse(JSON.stringify(base));
+    zeroWeight.bodyLogs.push({ id: 'b2', date: '2026-12-01', weightKg: 0, updatedAt: '2026-12-01T00:00:00Z' });
+    assertEqual(Calc.validateBackupPayload(zeroWeight, 1).valid, false, '0 kg weight rejected');
+  });
+
+  // 17. In-progress cycle excludes future-dated entries
+  test('summarizeCycle excludes future-dated entries during an in-progress cycle', function () {
+    if (!Mock) return;
+    var state = Mock.createInitialDemoState();
+    // Add a future entry on 2026-12-06 (inside current week 11-30..12-06, but > today 2026-12-04)
+    state.bodyLogs.push({ id: 'b-future', date: '2026-12-06', weightKg: 70.0, leftArmCm: 39.0, rightArmCm: 39.5, updatedAt: '2026-12-04T00:00:00Z' });
+    state.dietLogs.push({ id: 'd-future', date: '2026-12-06', mealType: 'lunch', foodName: 'x', grams: 100, kcal: 500, proteinG: 40, carbsG: 50, fatG: 10, updatedAt: '2026-12-04T00:00:00Z' });
+    state.dietCompletions.push({ id: 'dc-future', date: '2026-12-06', isComplete: true, updatedAt: '2026-12-04T00:00:00Z' });
+
+    var cur = Calc.summarizeCycle('2026-11-30', '2026-12-06', '2026-12-04', state);
+    assertEqual(cur.dietCompleteCount, 4, 'future completed diet day excluded');
+    assertEqual(cur.latestCircumferences.leftArmCm, 34.3, 'future circumference excluded');
+  });
+
+  // 18. getEffectiveWeight ignores invalid 0 kg and left/right circumferences tracked separately
+  test('getEffectiveWeight ignores 0 kg and cycle tracks left/right arm & thigh separately', function () {
+    var eff = Calc.getEffectiveWeight('2026-12-04', [{ date: '2026-12-04', weightKg: 0, updatedAt: '2026-12-04T00:00:00Z' }], 75.5);
+    assertEqual(eff, 75.5, '0 kg ignored, falls back to initialWeightKg');
+
+    if (!Mock) return;
+    var state = Mock.createInitialDemoState();
+    var cur = Calc.summarizeCycle('2026-11-30', '2026-12-06', '2026-12-04', state);
+    assertEqual(cur.latestCircumferences.leftArmCm, 34.3);
+    assertEqual(cur.latestCircumferences.rightArmCm, 34.6);
+    assertEqual(cur.latestCircumferences.leftThighCm, 56.4);
+    assertEqual(cur.latestCircumferences.rightThighCm, 56.6);
   });
 
   function renderResults() {

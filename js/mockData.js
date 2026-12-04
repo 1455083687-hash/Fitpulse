@@ -105,9 +105,9 @@
           updatedAt: d + 'T07:30:00.000Z'
         };
         if (bfSeries[idx] !== null) bRec.bodyFatPct = bfSeries[idx];
-        if (idx === 0) { bRec.waistCm = 84.5; bRec.chestCm = 98.0; bRec.armCm = 34.2; bRec.thighCm = 56.5; }
-        if (idx === 6) { bRec.waistCm = 83.8; bRec.chestCm = 98.2; bRec.armCm = 34.3; bRec.thighCm = 56.4; }
-        if (idx === 10) { bRec.waistCm = 83.1; bRec.chestCm = 98.4; bRec.armCm = 34.5; bRec.thighCm = 56.5; }
+        if (idx === 0) { bRec.waistCm = 84.5; bRec.chestCm = 98.0; bRec.leftArmCm = 34.0; bRec.rightArmCm = 34.3; bRec.leftThighCm = 56.3; bRec.rightThighCm = 56.6; }
+        if (idx === 6) { bRec.waistCm = 83.8; bRec.chestCm = 98.2; bRec.leftArmCm = 34.1; bRec.rightArmCm = 34.4; bRec.leftThighCm = 56.2; bRec.rightThighCm = 56.5; }
+        if (idx === 10) { bRec.waistCm = 83.1; bRec.chestCm = 98.4; bRec.leftArmCm = 34.3; bRec.rightArmCm = 34.6; bRec.leftThighCm = 56.4; bRec.rightThighCm = 56.6; }
         bodyLogs.push(bRec);
       }
 

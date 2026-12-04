@@ -101,12 +101,13 @@
   }
 
   /**
-   * Effective weight (kg): latest recorded weight on or before dateStr, fallback to initialWeightKg.
+   * Effective weight (kg): latest valid recorded weight (25..250 kg) on or before dateStr,
+   * fallback to initialWeightKg.
    */
   function getEffectiveWeight(dateStr, bodyLogs, initialWeightKg) {
     if (!bodyLogs || bodyLogs.length === 0) return initialWeightKg;
     var candidates = bodyLogs.filter(function (log) {
-      return log.date <= dateStr && typeof log.weightKg === 'number' && !isNaN(log.weightKg);
+      return log.date <= dateStr && typeof log.weightKg === 'number' && Number.isFinite(log.weightKg) && log.weightKg >= 25 && log.weightKg <= 250;
     });
     if (candidates.length === 0) return initialWeightKg;
     candidates.sort(function (a, b) {
@@ -339,8 +340,12 @@
       return { valid: false, message: '日常活动系数需在 1.1 ~ 2.0 之间。' };
     }
     if (draft.customKcalDelta !== null && draft.customKcalDelta !== undefined) {
-      if (!Number.isFinite(draft.customKcalDelta) || draft.customKcalDelta < -1200 || draft.customKcalDelta > 1200) {
-        return { valid: false, message: '自定义热量差值需在 -1200 ~ +1200 kcal 之间。' };
+      var modeSpec = GOAL_DEFAULTS[draft.goalMode] || GOAL_DEFAULTS.maintain;
+      if (!Number.isFinite(draft.customKcalDelta) || draft.customKcalDelta < modeSpec.minDelta || draft.customKcalDelta > modeSpec.maxDelta) {
+        return {
+          valid: false,
+          message: modeSpec.label + '模式的自定义热量差值需在 ' + modeSpec.minDelta + ' ~ ' + (modeSpec.maxDelta > 0 ? '+' : '') + modeSpec.maxDelta + ' kcal 之间。'
+        };
       }
     }
     if (draft.customProteinG !== null && draft.customProteinG !== undefined) {
@@ -491,10 +496,14 @@
     var elapsedDays = isInProgress ? diffDays(startDate, todayStr) + 1 : (todayStr > endDate ? 7 : 0);
 
     var dailySummaries = dates.map(function (d) { return summarizeDay(d, state); });
+    // For an in-progress cycle, exclude future dates (> todayStr) from aggregate stats
+    var effectiveDays = isInProgress
+      ? dailySummaries.filter(function (d) { return d.date <= todayStr; })
+      : dailySummaries;
 
-    // Diet stats: ONLY completed days enter formal statistics
-    var completedDietDays = dailySummaries.filter(function (d) { return d.isDietComplete; });
-    var incompleteWithLogsDays = dailySummaries.filter(function (d) { return d.hasDietLogs && !d.isDietComplete; });
+    // Diet stats: ONLY completed days (up to today if in-progress) enter formal statistics
+    var completedDietDays = effectiveDays.filter(function (d) { return d.isDietComplete; });
+    var incompleteWithLogsDays = effectiveDays.filter(function (d) { return d.hasDietLogs && !d.isDietComplete; });
 
     var totalCompletedIntake = 0;
     var totalCompletedNetBalance = 0;
@@ -508,22 +517,33 @@
     var avgIntakeKcal = completedDietDays.length > 0 ? round0(totalCompletedIntake / completedDietDays.length) : null;
     var cumulativeNetBalanceKcal = completedDietDays.length > 0 ? round0(totalCompletedNetBalance) : null;
 
-    // Weight & body fat averages (denominator = actual logged days)
+    // Weight & body fat averages (denominator = actual logged days up to today if in-progress)
     var weightVals = [];
     var bodyFatVals = [];
     var latestCircumferences = {};
-    var circKeys = ['waistCm', 'chestCm', 'hipCm', 'armCm', 'thighCm'];
+    var circKeys = ['waistCm', 'chestCm', 'hipCm', 'leftArmCm', 'rightArmCm', 'leftThighCm', 'rightThighCm'];
 
-    for (var b = 0; b < dailySummaries.length; b++) {
-      var bl = dailySummaries[b].bodyLog;
+    for (var b = 0; b < effectiveDays.length; b++) {
+      var bl = effectiveDays[b].bodyLog;
       if (!bl) continue;
-      if (typeof bl.weightKg === 'number' && !isNaN(bl.weightKg)) weightVals.push(bl.weightKg);
-      if (typeof bl.bodyFatPct === 'number' && !isNaN(bl.bodyFatPct)) bodyFatVals.push(bl.bodyFatPct);
+      if (typeof bl.weightKg === 'number' && Number.isFinite(bl.weightKg) && bl.weightKg >= 25 && bl.weightKg <= 250) {
+        weightVals.push(bl.weightKg);
+      }
+      if (typeof bl.bodyFatPct === 'number' && Number.isFinite(bl.bodyFatPct)) bodyFatVals.push(bl.bodyFatPct);
       for (var c = 0; c < circKeys.length; c++) {
         var key = circKeys[c];
-        if (typeof bl[key] === 'number' && !isNaN(bl[key])) {
+        if (typeof bl[key] === 'number' && Number.isFinite(bl[key]) && bl[key] > 0) {
           latestCircumferences[key] = bl[key];
         }
+      }
+      // Backward compatibility for legacy single armCm / thighCm
+      if (typeof bl.armCm === 'number' && Number.isFinite(bl.armCm) && bl.armCm > 0) {
+        if (latestCircumferences.leftArmCm == null) latestCircumferences.leftArmCm = bl.armCm;
+        if (latestCircumferences.rightArmCm == null) latestCircumferences.rightArmCm = bl.armCm;
+      }
+      if (typeof bl.thighCm === 'number' && Number.isFinite(bl.thighCm) && bl.thighCm > 0) {
+        if (latestCircumferences.leftThighCm == null) latestCircumferences.leftThighCm = bl.thighCm;
+        if (latestCircumferences.rightThighCm == null) latestCircumferences.rightThighCm = bl.thighCm;
       }
     }
 
@@ -538,18 +558,18 @@
     var workoutDays = 0;
     var totalNetExerciseKcal = 0;
     var totalStrengthVolumeKg = 0;
-    for (var w = 0; w < dailySummaries.length; w++) {
-      if (dailySummaries[w].workoutCount > 0) workoutDays++;
-      totalNetExerciseKcal += dailySummaries[w].netExerciseKcal;
-      totalStrengthVolumeKg += dailySummaries[w].strengthVolumeKg;
+    for (var w = 0; w < effectiveDays.length; w++) {
+      if (effectiveDays[w].workoutCount > 0) workoutDays++;
+      totalNetExerciseKcal += effectiveDays[w].netExerciseKcal;
+      totalStrengthVolumeKg += effectiveDays[w].strengthVolumeKg;
     }
 
     // Sleep stats
-    var sleepDays = dailySummaries.filter(function (d) { return d.totalSleepMin > 0; });
+    var sleepDays = effectiveDays.filter(function (d) { return d.totalSleepMin > 0; });
     var avgSleepMin = sleepDays.length > 0
       ? round0(sleepDays.reduce(function (acc, d) { return acc + d.totalSleepMin; }, 0) / sleepDays.length)
       : null;
-    var mainBedTimes = dailySummaries
+    var mainBedTimes = effectiveDays
       .filter(function (d) { return d.mainSleep && d.mainSleep.bedTime; })
       .map(function (d) { return d.mainSleep.bedTime; });
     var sleepRegularity = calculateSleepRegularity(mainBedTimes);
@@ -584,7 +604,9 @@
   }
 
   function isValidDateStr(s) {
-    return typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s);
+    if (typeof s !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+    var d = parseDateStr(s);
+    return !isNaN(d.getTime()) && formatDateStr(d) === s;
   }
 
   function isSafeId(s) {
@@ -683,16 +705,35 @@
       }
     }
 
+    if (payload.cycleSettings !== undefined) {
+      var cs = payload.cycleSettings;
+      if (!cs || typeof cs !== 'object' || Array.isArray(cs) ||
+          (cs.mode !== 'natural_week' && cs.mode !== 'custom_7d')) {
+        return { valid: false, error: 'cycleSettings 存在非法的周期模式。' };
+      }
+      if (cs.customStartDate !== null && cs.customStartDate !== undefined && !isValidDateStr(cs.customStartDate)) {
+        return { valid: false, error: 'cycleSettings.customStartDate 不是有效的日历日期。' };
+      }
+    }
+
     for (var b = 0; b < payload.bodyLogs.length; b++) {
       var bl = payload.bodyLogs[b];
       if (!isValidDateStr(bl.date)) {
         return { valid: false, error: 'bodyLogs 存在非法日期。' };
       }
-      var bodyNumFields = ['weightKg', 'bodyFatPct', 'waistCm', 'chestCm', 'hipCm', 'armCm', 'thighCm'];
+      if (bl.weightKg !== undefined && bl.weightKg !== null &&
+          (!isNonNegNumber(bl.weightKg) || bl.weightKg < 25 || bl.weightKg > 250)) {
+        return { valid: false, error: 'bodyLogs 体重需在 25 ~ 250 kg 之间。' };
+      }
+      if (bl.bodyFatPct !== undefined && bl.bodyFatPct !== null &&
+          (!isNonNegNumber(bl.bodyFatPct) || bl.bodyFatPct < 3 || bl.bodyFatPct > 60)) {
+        return { valid: false, error: 'bodyLogs 体脂率需在 3% ~ 60% 之间。' };
+      }
+      var bodyNumFields = ['waistCm', 'chestCm', 'hipCm', 'leftArmCm', 'rightArmCm', 'leftThighCm', 'rightThighCm', 'armCm', 'thighCm'];
       for (var bf = 0; bf < bodyNumFields.length; bf++) {
         var val = bl[bodyNumFields[bf]];
-        if (val !== undefined && val !== null && !isNonNegNumber(val)) {
-          return { valid: false, error: 'bodyLogs 存在非法身体指标数值。' };
+        if (val !== undefined && val !== null && (!isNonNegNumber(val) || val <= 0 || val > 250)) {
+          return { valid: false, error: 'bodyLogs 存在非法身体围度数值。' };
         }
       }
     }
