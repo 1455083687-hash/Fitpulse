@@ -287,16 +287,83 @@
   }
 
   /**
+   * Convert a valid sleep (bedTime, wakeTime) to a continuous minute interval [startMin, endMin]
+   * relative to 00:00 of the wake-up date (cross-midnight starts at negative minutes).
+   */
+  function getSleepIntervalRange(bedTime, wakeTime) {
+    var b = parseTimeToMin(bedTime);
+    var w = parseTimeToMin(wakeTime);
+    if (b === null || w === null || b === w) return null;
+    if (b < w) {
+      return { start: b, end: w };
+    }
+    return { start: b - 1440, end: w };
+  }
+
+  /**
+   * Check whether a candidate sleep interval overlaps any existing sleep on the same wake-up date.
+   */
+  function hasSleepOverlap(bedTime, wakeTime, existingSleeps, excludeId) {
+    var cand = getSleepIntervalRange(bedTime, wakeTime);
+    if (!cand) return false;
+    var list = existingSleeps || [];
+    for (var i = 0; i < list.length; i++) {
+      var rec = list[i];
+      if (excludeId && rec.id === excludeId) continue;
+      var range = getSleepIntervalRange(rec.bedTime, rec.wakeTime);
+      if (!range) continue;
+      if (cand.start < range.end && range.start < cand.end) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Validate personal profile numeric bounds.
+   */
+  function validateProfileInputs(draft) {
+    if (!draft || typeof draft !== 'object') {
+      return { valid: false, message: '个人档案数据无效。' };
+    }
+    if (!Number.isFinite(draft.age) || draft.age < 12 || draft.age > 100) {
+      return { valid: false, message: '年龄需在 12 ~ 100 岁之间。' };
+    }
+    if (!Number.isFinite(draft.heightCm) || draft.heightCm < 100 || draft.heightCm > 240) {
+      return { valid: false, message: '身高需在 100 ~ 240 cm 之间。' };
+    }
+    if (!Number.isFinite(draft.initialWeightKg) || draft.initialWeightKg < 25 || draft.initialWeightKg > 250) {
+      return { valid: false, message: '体重需在 25 ~ 250 kg 之间。' };
+    }
+    if (!Number.isFinite(draft.activityFactor) || draft.activityFactor < 1.1 || draft.activityFactor > 2.0) {
+      return { valid: false, message: '日常活动系数需在 1.1 ~ 2.0 之间。' };
+    }
+    if (draft.customKcalDelta !== null && draft.customKcalDelta !== undefined) {
+      if (!Number.isFinite(draft.customKcalDelta) || draft.customKcalDelta < -1200 || draft.customKcalDelta > 1200) {
+        return { valid: false, message: '自定义热量差值需在 -1200 ~ +1200 kcal 之间。' };
+      }
+    }
+    if (draft.customProteinG !== null && draft.customProteinG !== undefined) {
+      if (!Number.isFinite(draft.customProteinG) || draft.customProteinG < 0 || draft.customProteinG > 500) {
+        return { valid: false, message: '自定义蛋白质目标需在 0 ~ 500 g 之间。' };
+      }
+    }
+    if (draft.customFatG !== null && draft.customFatG !== undefined) {
+      if (!Number.isFinite(draft.customFatG) || draft.customFatG < 0 || draft.customFatG > 300) {
+        return { valid: false, message: '自定义脂肪目标需在 0 ~ 300 g 之间。' };
+      }
+    }
+    return { valid: true };
+  }
+
+  /**
    * Sleep duration in minutes (supports cross-midnight).
    * Returns null if invalid (missing, identical bed/wake time = 0, or >= 24h).
    */
   function calculateSleepDurationMin(bedTime, wakeTime) {
-    var b = parseTimeToMin(bedTime);
-    var w = parseTimeToMin(wakeTime);
-    if (b === null || w === null) return null;
-    if (b === w) return null;
-    var diff = w - b;
-    if (diff < 0) diff += 1440;
+    var range = getSleepIntervalRange(bedTime, wakeTime);
+    if (!range) return null;
+    var diff = range.end - range.start;
     if (diff <= 0 || diff >= 1440) return null;
     return diff;
   }
@@ -558,10 +625,8 @@
 
     for (var p = 0; p < payload.profileSnapshots.length; p++) {
       var pr = payload.profileSnapshots[p];
-      if (!isValidDateStr(pr.effectiveDate) || !validGoals[pr.goalMode] ||
-          !isNonNegNumber(pr.heightCm) || !isNonNegNumber(pr.age) ||
-          !isNonNegNumber(pr.initialWeightKg) || !isNonNegNumber(pr.activityFactor)) {
-        return { valid: false, error: 'profileSnapshots 存在非法字段或数值。' };
+      if (!isValidDateStr(pr.effectiveDate) || !validGoals[pr.goalMode] || !validateProfileInputs(pr).valid) {
+        return { valid: false, error: 'profileSnapshots 存在非法字段或超范围数值。' };
       }
     }
 
@@ -589,6 +654,33 @@
       if (wl.manualNetKcal !== undefined && !isNonNegNumber(wl.manualNetKcal)) {
         return { valid: false, error: 'workoutLogs 存在非法手动消耗值。' };
       }
+      if (wl.durationMin !== undefined && !isNonNegNumber(wl.durationMin)) {
+        return { valid: false, error: 'workoutLogs 存在非法训练时长。' };
+      }
+      if (wl.type === 'strength') {
+        if (!Array.isArray(wl.sets) || wl.sets.length === 0) {
+          return { valid: false, error: 'workoutLogs 力量记录缺少合法的 sets 数组。' };
+        }
+        for (var si = 0; si < wl.sets.length; si++) {
+          var st = wl.sets[si];
+          if (!st || typeof st !== 'object' || !isNonNegNumber(st.weightKg) || !isNonNegNumber(st.reps) || st.reps <= 0) {
+            return { valid: false, error: 'workoutLogs.sets 存在非法的重量或次数。' };
+          }
+        }
+        if (wl.isUnilateral !== undefined && typeof wl.isUnilateral !== 'boolean') {
+          return { valid: false, error: 'workoutLogs.isUnilateral 必须为布尔值。' };
+        }
+      } else if (wl.type === 'cardio') {
+        if (wl.speedKmh !== undefined && (!isNonNegNumber(wl.speedKmh) || wl.speedKmh <= 0)) {
+          return { valid: false, error: 'workoutLogs.speedKmh 必须为正数。' };
+        }
+        if (wl.inclinePct !== undefined && (!isNonNegNumber(wl.inclinePct) || wl.inclinePct > 40)) {
+          return { valid: false, error: 'workoutLogs.inclinePct 需在 0 ~ 40 之间。' };
+        }
+        if (wl.met !== undefined && (!isNonNegNumber(wl.met) || wl.met <= 0)) {
+          return { valid: false, error: 'workoutLogs.met 必须为正数。' };
+        }
+      }
     }
 
     for (var b = 0; b < payload.bodyLogs.length; b++) {
@@ -610,6 +702,30 @@
       if (!isValidDateStr(sl.date) || calculateSleepDurationMin(sl.bedTime, sl.wakeTime) === null ||
           typeof sl.isMain !== 'boolean' || !isNonNegNumber(sl.quality) || sl.quality < 1 || sl.quality > 5) {
         return { valid: false, error: 'sleepLogs 存在非法睡眠时间或评分。' };
+      }
+      if (sl.tags !== undefined) {
+        if (!Array.isArray(sl.tags) || sl.tags.some(function (t) { return typeof t !== 'string'; })) {
+          return { valid: false, error: 'sleepLogs.tags 必须为字符串数组。' };
+        }
+      }
+    }
+
+    if (payload.presetCombos !== undefined) {
+      if (!Array.isArray(payload.presetCombos)) {
+        return { valid: false, error: 'presetCombos 必须为数组。' };
+      }
+      for (var pc = 0; pc < payload.presetCombos.length; pc++) {
+        var cb = payload.presetCombos[pc];
+        if (!cb || !isSafeId(cb.id) || typeof cb.name !== 'string' || !cb.name.trim() ||
+            !validMeals[cb.mealType] || !Array.isArray(cb.items) || cb.items.length === 0) {
+          return { valid: false, error: 'presetCombos 存在非法套餐结构。' };
+        }
+        for (var ci = 0; ci < cb.items.length; ci++) {
+          var cItem = cb.items[ci];
+          if (!cItem || typeof cItem.foodId !== 'string' || !isNonNegNumber(cItem.grams) || cItem.grams <= 0) {
+            return { valid: false, error: 'presetCombos.items 存在非法食物项。' };
+          }
+        }
       }
     }
 
@@ -689,6 +805,9 @@
     calculateStrengthNetKcal: calculateStrengthNetKcal,
     calculateStrengthVolume: calculateStrengthVolume,
     getWorkoutNetKcal: getWorkoutNetKcal,
+    getSleepIntervalRange: getSleepIntervalRange,
+    hasSleepOverlap: hasSleepOverlap,
+    validateProfileInputs: validateProfileInputs,
     calculateSleepDurationMin: calculateSleepDurationMin,
     calculateSleepRegularity: calculateSleepRegularity,
     getCycleRange: getCycleRange,

@@ -209,6 +209,48 @@
     assertEqual(netKcal, 338, 'ACSM run net kcal');
   });
 
+  // 13. Sleep interval overlap detection
+  test('hasSleepOverlap blocks overlapping naps and allows non-overlapping naps', function () {
+    var existing = [{ id: 's1', bedTime: '23:30', wakeTime: '07:05', isMain: true }];
+    assertEqual(Calc.hasSleepOverlap('06:30', '07:30', existing, null), true, 'overlaps morning tail');
+    assertEqual(Calc.hasSleepOverlap('00:30', '02:00', existing, null), true, 'inside cross-midnight main');
+    assertEqual(Calc.hasSleepOverlap('13:00', '13:45', existing, null), false, 'afternoon nap ok');
+    assertEqual(Calc.hasSleepOverlap('23:30', '07:05', existing, 's1'), false, 'editing self excluded');
+  });
+
+  // 14. Profile numeric bounds validation
+  test('validateProfileInputs rejects out-of-range age, height, and custom delta', function () {
+    assertEqual(Calc.validateProfileInputs({ age: 26, heightCm: 176, initialWeightKg: 75, activityFactor: 1.3, customKcalDelta: -400 }).valid, true);
+    assertEqual(Calc.validateProfileInputs({ age: 5, heightCm: 176, initialWeightKg: 75, activityFactor: 1.3 }).valid, false, 'age too low');
+    assertEqual(Calc.validateProfileInputs({ age: 26, heightCm: 300, initialWeightKg: 75, activityFactor: 1.3 }).valid, false, 'height too high');
+    assertEqual(Calc.validateProfileInputs({ age: 26, heightCm: 176, initialWeightKg: 75, activityFactor: 1.3, customKcalDelta: -3000 }).valid, false, 'delta out of range');
+  });
+
+  // 15. Nested backup field validation (sleep tags, strength sets, presetCombos)
+  test('validateBackupPayload rejects malformed nested tags, sets, and presetCombos', function () {
+    var base = {
+      schemaVersion: 1,
+      profileSnapshots: [{ id: 'p1', effectiveDate: '2026-12-01', gender: 'male', age: 26, heightCm: 176, initialWeightKg: 75, activityFactor: 1.3, goalMode: 'fat_loss', updatedAt: '2026-12-01T00:00:00Z' }],
+      dietLogs: [],
+      dietCompletions: [],
+      workoutLogs: [],
+      bodyLogs: [],
+      sleepLogs: []
+    };
+
+    var badTags = JSON.parse(JSON.stringify(base));
+    badTags.sleepLogs.push({ id: 's1', date: '2026-12-01', bedTime: '23:00', wakeTime: '07:00', isMain: true, quality: 4, tags: 'not-an-array', updatedAt: '2026-12-01T00:00:00Z' });
+    assertEqual(Calc.validateBackupPayload(badTags, 1).valid, false, 'non-array sleep tags rejected');
+
+    var badSets = JSON.parse(JSON.stringify(base));
+    badSets.workoutLogs.push({ id: 'w1', date: '2026-12-01', type: 'strength', name: '卧推', sets: [{ weightKg: 60, reps: -5 }], updatedAt: '2026-12-01T00:00:00Z' });
+    assertEqual(Calc.validateBackupPayload(badSets, 1).valid, false, 'negative reps rejected');
+
+    var badCombo = JSON.parse(JSON.stringify(base));
+    badCombo.presetCombos = [{ id: 'c1', name: 'bad', mealType: 'lunch', items: [{ foodId: 'f1', grams: 0 }], updatedAt: '2026-12-01T00:00:00Z' }];
+    assertEqual(Calc.validateBackupPayload(badCombo, 1).valid, false, 'zero-gram combo item rejected');
+  });
+
   function renderResults() {
     var passed = results.filter(function (r) { return r.pass; }).length;
     var failed = results.length - passed;
