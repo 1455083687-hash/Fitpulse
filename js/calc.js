@@ -825,6 +825,32 @@
     return Object.keys(map).map(function (k) { return map[k]; });
   }
 
+  /**
+   * Compute full physical viewport height (px) for iOS standalone PWA when
+   * black-translucent + viewport-fit=cover shifts the layout viewport upward
+   * and leaves a bottom gap (typically equal to safe-area-inset-top, ~20-100px)
+   * or causes 100dvh to fall short of the physical screen edge.
+   * Returns null outside iOS standalone mode or when a large shrink (keyboard /
+   * iPad Split View) is active.
+   */
+  function computeStandaloneAppHeight(env) {
+    if (!env || !env.isIOSStandalone) return null;
+    var sw = Number(env.screenWidth);
+    var sh = Number(env.screenHeight);
+    var iw = Number(env.innerWidth);
+    var ih = Number(env.innerHeight);
+    if (!Number.isFinite(sw) || !Number.isFinite(sh) || !Number.isFinite(iw) || !Number.isFinite(ih)) return null;
+    if (sw <= 0 || sh <= 0 || iw <= 0 || ih <= 0) return null;
+
+    var isPortrait = iw <= ih;
+    var expectedH = isPortrait ? Math.max(sw, sh) : Math.min(sw, sh);
+    var gap = expectedH - ih;
+    if (gap >= 0 && gap <= 100) {
+      return expectedH;
+    }
+    return null;
+  }
+
   return {
     GOAL_DEFAULTS: GOAL_DEFAULTS,
     ACTIVITY_LEVELS: ACTIVITY_LEVELS,
@@ -855,6 +881,7 @@
     summarizeDay: summarizeDay,
     summarizeCycle: summarizeCycle,
     validateBackupPayload: validateBackupPayload,
-    mergeTableById: mergeTableById
+    mergeTableById: mergeTableById,
+    computeStandaloneAppHeight: computeStandaloneAppHeight
   };
 });

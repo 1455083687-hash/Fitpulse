@@ -313,6 +313,54 @@
     assertEqual(Calc.calculateCardioNetKcal(hula.mets.medium, 70, 30), 140);
   });
 
+  // 20. iOS standalone PWA full physical height helper
+  test('computeStandaloneAppHeight compensates black-translucent bottom gap and ignores non-standalone / keyboard states', function () {
+    // iPhone 15 Pro portrait with 59px black-translucent bottom gap
+    assertEqual(Calc.computeStandaloneAppHeight({
+      isIOSStandalone: true,
+      screenWidth: 393,
+      screenHeight: 852,
+      innerWidth: 393,
+      innerHeight: 793
+    }), 852, 'portrait with 59px chin gap returns full screen height');
+
+    // iPhone 15 Pro portrait where innerHeight already equals screenHeight (still beats buggy 100dvh)
+    assertEqual(Calc.computeStandaloneAppHeight({
+      isIOSStandalone: true,
+      screenWidth: 393,
+      screenHeight: 852,
+      innerWidth: 393,
+      innerHeight: 852
+    }), 852, 'portrait with 0px gap returns full screen height');
+
+    // Landscape orientation
+    assertEqual(Calc.computeStandaloneAppHeight({
+      isIOSStandalone: true,
+      screenWidth: 393,
+      screenHeight: 852,
+      innerWidth: 852,
+      innerHeight: 393
+    }), 393, 'landscape returns short screen edge');
+
+    // Software keyboard open or iPad Split View (gap > 100px) -> null
+    assertEqual(Calc.computeStandaloneAppHeight({
+      isIOSStandalone: true,
+      screenWidth: 393,
+      screenHeight: 852,
+      innerWidth: 393,
+      innerHeight: 450
+    }), null, 'large shrink (keyboard/split view) returns null');
+
+    // Non-standalone Safari / desktop -> null
+    assertEqual(Calc.computeStandaloneAppHeight({
+      isIOSStandalone: false,
+      screenWidth: 393,
+      screenHeight: 852,
+      innerWidth: 393,
+      innerHeight: 793
+    }), null, 'non-standalone returns null');
+  });
+
   function renderResults() {
     var passed = results.filter(function (r) { return r.pass; }).length;
     var failed = results.length - passed;

@@ -2213,6 +2213,7 @@
       b.classList.toggle('active', b.dataset.tab === tabName);
     });
     render();
+    if (mainView) mainView.scrollTop = 0;
   }
 
   function render() {
@@ -2239,6 +2240,37 @@
     }
     bindTabEvents();
   }
+
+  // Sync physical viewport height in iOS standalone PWA to eliminate the
+  // black-translucent + viewport-fit=cover bottom chin gap on initial launch.
+  function syncStandaloneViewportHeight() {
+    var ua = (typeof navigator !== 'undefined' && navigator.userAgent) || '';
+    var isIOS = /iPhone|iPad|iPod/i.test(ua) || (typeof navigator !== 'undefined' && navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    var isStandalone = Boolean(
+      (typeof window !== 'undefined' && window.navigator && window.navigator.standalone === true) ||
+      (typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(display-mode: standalone)').matches)
+    );
+    var h = Calc.computeStandaloneAppHeight({
+      isIOSStandalone: isIOS && isStandalone,
+      screenWidth: window.screen ? window.screen.width : 0,
+      screenHeight: window.screen ? window.screen.height : 0,
+      innerWidth: window.innerWidth,
+      innerHeight: window.innerHeight
+    });
+    if (h) {
+      document.documentElement.style.setProperty('--app-height', h + 'px');
+    } else {
+      document.documentElement.style.removeProperty('--app-height');
+    }
+  }
+
+  syncStandaloneViewportHeight();
+  window.addEventListener('resize', syncStandaloneViewportHeight);
+  window.addEventListener('orientationchange', syncStandaloneViewportHeight);
+  window.addEventListener('pageshow', syncStandaloneViewportHeight);
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden) syncStandaloneViewportHeight();
+  });
 
   // Global navigation & sheet controls
   document.querySelectorAll('.tab-btn').forEach(function (btn) {
