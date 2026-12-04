@@ -1259,7 +1259,7 @@
         (appState.cycleSettings.mode === 'custom_7d'
           ? '<div class="row-between" style="margin-top:8px">' +
               '<label class="card-subtitle" for="customCycleStartInput">自定义周期起始日</label>' +
-              '<input class="input num" id="customCycleStartInput" type="date" style="width:auto;padding:5px 8px;font-size:12px" value="' + escapeHtml(appState.cycleSettings.customStartDate || ui.todayDate) + '" />' +
+              '<input class="input num" id="customCycleStartInput" type="date" style="width:auto;padding:5px 8px" value="' + escapeHtml(appState.cycleSettings.customStartDate || ui.todayDate) + '" />' +
             '</div>'
           : '') +
         (!cur.isInProgress && ui.cycleOffset < 0 ? '<div class="alert-box alert-teal" style="margin-top:10px">该 7 天周期已结束，建议定期点击下方“导出 JSON 备份”保存数据。</div>' : '') +

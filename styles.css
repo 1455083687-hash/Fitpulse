@@ -43,6 +43,9 @@ body {
   font-size: 14px;
   line-height: 1.45;
   -webkit-font-smoothing: antialiased;
+  -webkit-text-size-adjust: 100%;
+  touch-action: manipulation;
+  overscroll-behavior-y: none;
 }
 
 .num {
@@ -610,15 +613,18 @@ body {
 }
 
 .input,
-select.input {
+select.input,
+textarea.input {
   width: 100%;
   background: var(--bg-input);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
   color: var(--text-primary);
   padding: 9px 10px;
-  font-size: 13px;
+  font-size: 16px;
+  line-height: 1.35;
   outline: none;
+  touch-action: manipulation;
 }
 
 .input:focus {
