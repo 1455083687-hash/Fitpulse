@@ -514,13 +514,22 @@
   // UI refinement regression: concise labels, pill groups replace short selects,
   // row-tap editing with in-sheet delete, SVG theme icon, swipe-to-close sheet.
   function fetchTextSync(path) {
-    if (typeof XMLHttpRequest === 'undefined') return null;
-    try {
-      var xhr = new XMLHttpRequest();
-      xhr.open('GET', path + '?t=' + Date.now(), false);
-      xhr.send(null);
-      return xhr.status === 200 ? xhr.responseText : null;
-    } catch (_) { return null; }
+    if (typeof XMLHttpRequest !== 'undefined') {
+      try {
+        var xhr = new XMLHttpRequest();
+        xhr.open('GET', path + '?t=' + Date.now(), false);
+        xhr.send(null);
+        return xhr.status === 200 ? xhr.responseText : null;
+      } catch (_) { return null; }
+    }
+    if (typeof require === 'function' && typeof __dirname !== 'undefined') {
+      try {
+        var fs = require('fs');
+        var nodePath = require('path');
+        return fs.readFileSync(nodePath.resolve(__dirname, path), 'utf8');
+      } catch (_) { return null; }
+    }
+    return null;
   }
 
   test('UI refinement: pill groups, concise labels, row-tap edit + in-sheet delete', function () {
@@ -570,6 +579,19 @@
     assertEqual(appSrc.indexOf('bento-grid-2') !== -1, true, 'Style A 2-col Bento cards');
     assertEqual(appSrc.indexOf('renderWorkoutMiniBarsSvg') !== -1, true, 'workout mini bar chart');
     assertEqual(appSrc.indexOf('renderWeightSparklineSvg') !== -1, true, 'weight area sparkline');
+  });
+
+  test('Release version checklist: current sw.js CACHE_NAME is documented in CHANGELOG.md and AGENTS.md', function () {
+    var swSrc = fetchTextSync('../sw.js');
+    var changelogSrc = fetchTextSync('../CHANGELOG.md');
+    var agentsSrc = fetchTextSync('../AGENTS.md');
+    if (swSrc === null || changelogSrc === null || agentsSrc === null) return;
+
+    var match = swSrc.match(/CACHE_NAME\s*=\s*['"]([^'"]+)['"]/);
+    assertEqual(Boolean(match && match[1]), true, 'sw.js defines CACHE_NAME');
+    var cacheName = match[1];
+    assertEqual(changelogSrc.indexOf(cacheName) !== -1, true, 'CHANGELOG.md records current version: ' + cacheName);
+    assertEqual(agentsSrc.indexOf('CHANGELOG.md') !== -1, true, 'AGENTS.md requires updating CHANGELOG.md before version bump');
   });
 
   function renderResults() {
