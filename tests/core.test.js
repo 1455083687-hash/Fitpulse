@@ -559,8 +559,17 @@
     assertEqual(htmlSrc.indexOf('id="sheetDragHandle"') !== -1, true, 'sheet grabber in html');
     assertEqual(htmlSrc.indexOf('离线 PWA') === -1, true, 'PWA badge removed');
     if (swSrc !== null) {
-      assertEqual(swSrc.indexOf("'fitpulse-v1-shell-16'") !== -1, true, 'sw cache bumped');
+      assertEqual(swSrc.indexOf("'fitpulse-v1-shell-17'") !== -1, true, 'sw cache bumped to shell-17');
     }
+
+    // Style A minimalist Bento layout checks
+    assertEqual(htmlSrc.indexOf('id="weekStrip"') !== -1, true, '7-day week strip in html');
+    assertEqual(htmlSrc.indexOf('id="btnFabQuickAdd"') !== -1, true, 'floating + FAB in html');
+    assertEqual(htmlSrc.indexOf('data-theme="light"') !== -1, true, 'default light theme in html');
+    assertEqual(appSrc.indexOf('hero-card-a') !== -1, true, 'Style A hero calorie card');
+    assertEqual(appSrc.indexOf('bento-grid-2') !== -1, true, 'Style A 2-col Bento cards');
+    assertEqual(appSrc.indexOf('renderWorkoutMiniBarsSvg') !== -1, true, 'workout mini bar chart');
+    assertEqual(appSrc.indexOf('renderWeightSparklineSvg') !== -1, true, 'weight area sparkline');
   });
 
   function renderResults() {

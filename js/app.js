@@ -35,7 +35,10 @@
   var mainView = document.getElementById('mainView');
   var activeDateLabel = document.getElementById('activeDateLabel');
   var dateNavBar = document.getElementById('dateNavBar');
+  var weekStrip = document.getElementById('weekStrip');
+  var tabDockWrap = document.getElementById('tabDockWrap');
   var mainTabBar = document.getElementById('mainTabBar');
+  var fabQuickAdd = document.getElementById('btnFabQuickAdd');
   var sheet = document.getElementById('appSheet');
   var sheetTitle = document.getElementById('sheetTitle');
   var sheetBody = document.getElementById('sheetBody');
@@ -213,6 +216,9 @@
   // =========================================================================
   function renderOnboarding() {
     dateNavBar.style.display = 'none';
+    if (weekStrip) weekStrip.style.display = 'none';
+    if (tabDockWrap) tabDockWrap.style.display = 'none';
+    if (fabQuickAdd) fabQuickAdd.style.display = 'none';
     mainTabBar.style.display = 'none';
 
     mainView.innerHTML = '' +
@@ -330,7 +336,163 @@
   }
 
   // =========================================================================
-  // TAB 1: TODAY
+  // STYLE A HELPERS: 7-DAY WEEK STRIP, QUICK-ADD SHEET & BENTO MICRO-CHARTS
+  // =========================================================================
+  var WEEKDAY_NAMES = ['一', '二', '三', '四', '五', '六', '日'];
+
+  function renderWeekStrip() {
+    if (!weekStrip || !appState) return;
+    if (ui.tab === 'cycle') {
+      weekStrip.style.display = 'none';
+      return;
+    }
+    weekStrip.style.display = 'grid';
+    var range = Calc.getCycleRange(ui.activeDate, 'natural_week', ui.activeDate);
+    var loggedDates = {};
+    (appState.dietLogs || []).forEach(function (x) { loggedDates[x.date] = true; });
+    (appState.workoutLogs || []).forEach(function (x) { loggedDates[x.date] = true; });
+    (appState.bodyLogs || []).forEach(function (x) { loggedDates[x.date] = true; });
+    (appState.sleepLogs || []).forEach(function (x) { loggedDates[x.date] = true; });
+
+    var html = '';
+    for (var i = 0; i < 7; i++) {
+      var dStr = Calc.addDays(range.startDate, i);
+      var dayNum = Number(dStr.slice(8));
+      var cls = 'week-day-btn';
+      if (dStr === ui.activeDate) cls += ' active';
+      if (dStr === ui.todayDate) cls += ' is-today';
+      if (loggedDates[dStr]) cls += ' has-log';
+      html += '<button type="button" class="' + cls + '" data-week-date="' + dStr + '" aria-label="' + dStr + '">' +
+        '<span class="wd-name">' + WEEKDAY_NAMES[i] + '</span>' +
+        '<span class="wd-num num">' + dayNum + '</span>' +
+        '<span class="wd-dot" aria-hidden="true"></span>' +
+      '</button>';
+    }
+    weekStrip.innerHTML = html;
+    weekStrip.querySelectorAll('[data-week-date]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        ui.activeDate = btn.dataset.weekDate;
+        render();
+      });
+    });
+  }
+
+  function openQuickAddSheet() {
+    var html = '' +
+      '<div class="quick-sheet-grid">' +
+        '<button type="button" class="quick-sheet-btn" data-qact="diet">' +
+          '<span class="quick-icon" style="background:var(--accent-teal-soft);color:var(--accent-teal)">' + ICONS.plus + '</span>' +
+          '<div><div class="quick-sheet-title">记饮食</div><div class="quick-sheet-sub">搜索食物 / 套餐</div></div>' +
+        '</button>' +
+        '<button type="button" class="quick-sheet-btn" data-qact="workout">' +
+          '<span class="quick-icon" style="background:var(--accent-amber-soft);color:var(--accent-amber)">' + ICONS.bolt + '</span>' +
+          '<div><div class="quick-sheet-title">记训练</div><div class="quick-sheet-sub">力量组数 / 有氧</div></div>' +
+        '</button>' +
+        '<button type="button" class="quick-sheet-btn" data-qact="body">' +
+          '<span class="quick-icon" style="background:var(--accent-rose-soft);color:var(--accent-rose)">' + ICONS.scale + '</span>' +
+          '<div><div class="quick-sheet-title">记体重</div><div class="quick-sheet-sub">体重 / 体脂 / 围度</div></div>' +
+        '</button>' +
+        '<button type="button" class="quick-sheet-btn" data-qact="sleep">' +
+          '<span class="quick-icon" style="background:var(--accent-indigo-soft);color:var(--accent-indigo)">' + ICONS.bed + '</span>' +
+          '<div><div class="quick-sheet-title">记睡眠</div><div class="quick-sheet-sub">跨日作息 / 质量</div></div>' +
+        '</button>' +
+      '</div>';
+
+    openSheet('快速记录 · ' + formatShortDate(ui.activeDate), html, function (root) {
+      root.querySelectorAll('[data-qact]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var act = btn.dataset.qact;
+          closeSheet();
+          setTimeout(function () {
+            if (act === 'diet') {
+              openAddFoodSheet(Calc.suggestMealTypeByHour(new Date().getHours()));
+            } else if (act === 'workout') {
+              openAddWorkoutSheet(null);
+            } else if (act === 'body') {
+              ui.recordsSubTab = 'body';
+              switchTab('records');
+            } else if (act === 'sleep') {
+              ui.recordsSubTab = 'sleep';
+              switchTab('records');
+            }
+          }, 170);
+        });
+      });
+    });
+  }
+
+  function renderWorkoutMiniBarsSvg() {
+    var range = Calc.getCycleRange(ui.activeDate, 'natural_week', ui.activeDate);
+    var vals = [];
+    for (var i = 0; i < 7; i++) {
+      var dStr = Calc.addDays(range.startDate, i);
+      var daySum = Calc.summarizeDay(dStr, appState);
+      vals.push({ date: dStr, kcal: daySum.netExerciseKcal });
+    }
+    var maxV = Math.max(200, Math.max.apply(null, vals.map(function (v) { return v.kcal; })));
+    var bars = vals.map(function (v, idx) {
+      var x = 4 + idx * 18;
+      var h = v.kcal > 0 ? Math.max(7, Math.round((v.kcal / maxV) * 30)) : 5;
+      var y = 34 - h;
+      var isAct = v.date === ui.activeDate;
+      var fill = v.kcal > 0 ? 'var(--accent-teal)' : 'var(--track-bg)';
+      var op = isAct ? '1' : (v.kcal > 0 ? '0.58' : '0.9');
+      return '<rect x="' + x + '" y="' + y + '" width="10" height="' + h + '" rx="5" fill="' + fill + '" fill-opacity="' + op + '" />';
+    }).join('');
+    return '<svg class="mini-bars-svg" viewBox="0 0 130 36" aria-hidden="true">' + bars + '</svg>';
+  }
+
+  function renderWeightSparklineSvg() {
+    var sorted = (appState.bodyLogs || [])
+      .filter(function (b) { return typeof b.weightKg === 'number' && b.weightKg >= 25 && b.weightKg <= 250 && b.date <= ui.activeDate; })
+      .sort(function (a, b) { return a.date < b.date ? -1 : 1; })
+      .slice(-8);
+
+    if (sorted.length < 2) {
+      return '<svg class="sparkline-svg" viewBox="0 0 320 58" aria-hidden="true">' +
+        '<line x1="8" y1="36" x2="312" y2="36" stroke="var(--accent-teal)" stroke-width="2.2" stroke-dasharray="5 4" opacity="0.45" />' +
+        '<circle cx="160" cy="36" r="4" fill="var(--accent-teal)" />' +
+      '</svg>';
+    }
+
+    var minW = Math.min.apply(null, sorted.map(function (p) { return p.weightKg; })) - 0.4;
+    var maxW = Math.max.apply(null, sorted.map(function (p) { return p.weightKg; })) + 0.4;
+    var span = Math.max(0.8, maxW - minW);
+    var w = 320;
+    var h = 58;
+    var padX = 8;
+    var topY = 8;
+    var botY = 50;
+
+    var pts = sorted.map(function (p, i) {
+      var x = padX + (i / (sorted.length - 1)) * (w - padX * 2);
+      var y = botY - ((p.weightKg - minW) / span) * (botY - topY);
+      return { x: x, y: y };
+    });
+
+    var lineD = 'M ' + pts[0].x.toFixed(1) + ' ' + pts[0].y.toFixed(1);
+    for (var j = 1; j < pts.length; j++) {
+      var prev = pts[j - 1];
+      var cur = pts[j];
+      var cx = ((prev.x + cur.x) / 2).toFixed(1);
+      lineD += ' C ' + cx + ' ' + prev.y.toFixed(1) + ', ' + cx + ' ' + cur.y.toFixed(1) + ', ' + cur.x.toFixed(1) + ' ' + cur.y.toFixed(1);
+    }
+    var areaD = lineD + ' L ' + pts[pts.length - 1].x.toFixed(1) + ' ' + h + ' L ' + pts[0].x.toFixed(1) + ' ' + h + ' Z';
+    var last = pts[pts.length - 1];
+
+    return '<svg class="sparkline-svg" viewBox="0 0 ' + w + ' ' + h + '" aria-hidden="true">' +
+      '<defs><linearGradient id="wtAreaGrad" x1="0" y1="0" x2="0" y2="1">' +
+        '<stop offset="0%" stop-color="var(--accent-teal)" stop-opacity="0.24" />' +
+        '<stop offset="100%" stop-color="var(--accent-teal)" stop-opacity="0" />' +
+      '</linearGradient></defs>' +
+      '<path d="' + areaD + '" fill="url(#wtAreaGrad)" />' +
+      '<path d="' + lineD + '" fill="none" stroke="var(--accent-teal)" stroke-width="2.4" stroke-linecap="round" />' +
+      '<circle cx="' + last.x.toFixed(1) + '" cy="' + last.y.toFixed(1) + '" r="4" fill="var(--accent-teal)" stroke="var(--bg-card)" stroke-width="2" />' +
+    '</svg>';
+  }
+
+  // =========================================================================
+  // TAB 1: TODAY (Style A — Apple Health Minimalist Bento)
   // =========================================================================
   function renderTodayTab() {
     var summary = Calc.summarizeDay(ui.activeDate, appState);
@@ -338,10 +500,11 @@
     var goalInfo = Calc.GOAL_DEFAULTS[summary.profile.goalMode] || Calc.GOAL_DEFAULTS.maintain;
 
     var ratio = t.targetKcal > 0 ? Math.min(1, summary.intakeKcal / t.targetKcal) : 0;
-    var radius = 52;
+    var radius = 58;
     var circum = 2 * Math.PI * radius;
     var dashOffset = circum * (1 - ratio);
-    var ringColor = summary.intakeKcal > t.targetKcal * 1.08 ? 'var(--accent-rose)' : 'var(--accent-teal)';
+    var isOver = summary.intakeKcal > t.targetKcal * 1.08;
+    var ringColor = isOver ? 'var(--accent-rose)' : 'var(--accent-teal)';
     var remainKcal = t.targetKcal - summary.intakeKcal;
 
     var netSign = summary.netBalanceKcal > 0 ? '+' : '';
@@ -356,94 +519,94 @@
     var carbsPct = t.carbsG > 0 ? Math.min(100, Math.round((summary.carbsG / t.carbsG) * 100)) : 0;
     var fatPct = t.fatG > 0 ? Math.min(100, Math.round((summary.fatG / t.fatG) * 100)) : 0;
 
+    var sleepPct = Math.min(100, Math.round(((summary.totalSleepMin || 0) / 480) * 100));
+    var latestBody = summary.bodyLog || null;
+    var bfText = latestBody && latestBody.bodyFatPct != null
+      ? '体脂 ' + escapeHtml(latestBody.bodyFatPct) + '%'
+      : '';
+
     return '' +
-      '<section class="card">' +
-        '<div class="card-header">' +
-          '<div>' +
-            '<h2 class="card-title">今日热量</h2>' +
-            '<div class="card-subtitle">' + escapeHtml(goalInfo.label) + '模式 · 体重 <span class="num">' + escapeHtml(summary.effectiveWeightKg) + ' kg</span></div>' +
-          '</div>' +
-          '<span class="badge ' + netBadgeClass + ' num">' +
-            (summary.isDietComplete ? '净 ' + netSign + summary.netBalanceKcal + ' kcal' : '暂估 ' + netSign + summary.netBalanceKcal) +
-          '</span>' +
-        '</div>' +
-        '<div class="hero-grid">' +
-          '<div class="ring-wrap">' +
-            '<svg viewBox="0 0 126 126" aria-hidden="true">' +
-              '<circle cx="63" cy="63" r="' + radius + '" fill="none" stroke="var(--track-bg)" stroke-width="10" />' +
-              '<circle cx="63" cy="63" r="' + radius + '" fill="none" stroke="' + ringColor + '" stroke-width="10" stroke-linecap="round" stroke-dasharray="' + circum.toFixed(1) + '" stroke-dashoffset="' + dashOffset.toFixed(1) + '" />' +
-            '</svg>' +
-            '<div class="ring-center">' +
-              '<span class="ring-value num">' + summary.intakeKcal + '</span>' +
-              '<span class="ring-label">已摄入 kcal</span>' +
-            '</div>' +
-          '</div>' +
-          '<div class="hero-stats">' +
-            '<div class="stat-row"><span class="label">热量目标</span><span class="val num">' + t.targetKcal + ' kcal</span></div>' +
-            '<div class="stat-row"><span class="label">' + (remainKcal >= 0 ? '还可摄入' : '超出目标') + '</span><span class="val num" style="color:' + (remainKcal >= 0 ? 'var(--accent-teal)' : 'var(--accent-rose)') + '">' + Math.abs(remainKcal) + ' kcal</span></div>' +
-            '<div class="stat-row"><span class="label">总消耗 TDEE</span><span class="val num">' + t.tdee + ' kcal</span></div>' +
-            '<div class="stat-row"><span class="label" style="white-space:nowrap">消耗构成</span><span class="val num" style="color:var(--text-secondary);font-size:12px;white-space:nowrap" title="基础代谢 + 日常活动 + 净运动">' + t.bmr + ' + ' + t.neatKcal + ' + ' + summary.netExerciseKcal + '</span></div>' +
-          '</div>' +
-        '</div>' +
-        '<div class="complete-bar">' +
-          '<span class="card-subtitle">' + (summary.isDietComplete ? '已锁定今日热量收支并计入周报' : '记完三餐后点右侧锁定今日收支') + '</span>' +
+      '<section class="card hero-card-a">' +
+        '<div class="hero-top-row">' +
+          '<span class="badge badge-muted">' + escapeHtml(goalInfo.label) + ' · ' + escapeHtml(summary.effectiveWeightKg) + ' kg</span>' +
           '<button type="button" class="toggle-btn ' + (summary.isDietComplete ? 'active' : '') + '" id="btnToggleComplete">' +
             '<span class="toggle-dot">' + (summary.isDietComplete ? '✓' : '') + '</span>' +
             '<span>' + (summary.isDietComplete ? '已打卡' : '记完打卡') + '</span>' +
           '</button>' +
         '</div>' +
-      '</section>' +
-
-      '<section class="card">' +
-        '<div class="card-header">' +
-          '<h2 class="card-title">营养素进度</h2>' +
-          '<span class="badge ' + (summary.proteinMet ? 'badge-teal' : 'badge-muted') + '">' + (summary.proteinMet ? '蛋白达标' : '蛋白达标线 90%') + '</span>' +
-        '</div>' +
-        '<div class="macro-list">' +
-          '<div class="macro-box">' +
-            '<div class="macro-head"><span>蛋白质</span><span class="num">' + proteinPct + '%</span></div>' +
-            '<div class="macro-val num">' + summary.proteinG + ' <span>/ ' + t.proteinG + 'g</span></div>' +
-            '<div class="progress-track"><div class="progress-fill" style="width:' + proteinPct + '%;background:var(--accent-teal)"></div><div class="progress-tick" style="left:90%" title="90% 达标线"></div></div>' +
+        '<div class="hero-stage-a">' +
+          '<div class="hero-side-stat">' +
+            '<span class="hero-side-label">已摄入</span>' +
+            '<span class="hero-side-val num">' + summary.intakeKcal + '</span>' +
+            '<span class="hero-side-unit">kcal</span>' +
           '</div>' +
-          '<div class="macro-box">' +
-            '<div class="macro-head"><span>碳水</span><span class="num">' + carbsPct + '%</span></div>' +
-            '<div class="macro-val num">' + summary.carbsG + ' <span>/ ' + t.carbsG + 'g</span></div>' +
-            '<div class="progress-track"><div class="progress-fill" style="width:' + carbsPct + '%;background:var(--accent-amber)"></div></div>' +
+          '<div class="ring-wrap-a">' +
+            '<svg viewBox="0 0 142 142" aria-hidden="true">' +
+              '<circle cx="71" cy="71" r="' + radius + '" fill="none" stroke="var(--track-bg)" stroke-width="11" />' +
+              '<circle cx="71" cy="71" r="' + radius + '" fill="none" stroke="' + ringColor + '" stroke-width="11" stroke-linecap="round" stroke-dasharray="' + circum.toFixed(1) + '" stroke-dashoffset="' + dashOffset.toFixed(1) + '" />' +
+            '</svg>' +
+            '<div class="ring-center-a">' +
+              '<span class="ring-value-a num" style="' + (remainKcal < 0 ? 'color:var(--accent-rose)' : '') + '">' + Math.abs(remainKcal) + '</span>' +
+              '<span class="ring-label-a">' + (remainKcal >= 0 ? '剩余热量 kcal' : '超出目标 kcal') + '</span>' +
+            '</div>' +
           '</div>' +
-          '<div class="macro-box">' +
-            '<div class="macro-head"><span>脂肪</span><span class="num">' + fatPct + '%</span></div>' +
-            '<div class="macro-val num">' + summary.fatG + ' <span>/ ' + t.fatG + 'g</span></div>' +
-            '<div class="progress-track"><div class="progress-fill" style="width:' + fatPct + '%;background:var(--accent-rose)"></div></div>' +
+          '<div class="hero-side-stat">' +
+            '<span class="hero-side-label">运动消耗</span>' +
+            '<span class="hero-side-val num">' + summary.netExerciseKcal + '</span>' +
+            '<span class="hero-side-unit">kcal</span>' +
           '</div>' +
         '</div>' +
+        '<div class="hero-tdee-note num">' +
+          '<span>目标 <strong>' + t.targetKcal + '</strong></span>' +
+          '<span>总消耗 <strong>' + t.tdee + '</strong>（' + t.bmr + '+' + t.neatKcal + '+' + summary.netExerciseKcal + '）</span>' +
+          '<span class="badge ' + netBadgeClass + '">' + (summary.isDietComplete ? '净 ' + netSign + summary.netBalanceKcal : '暂估 ' + netSign + summary.netBalanceKcal) + '</span>' +
+        '</div>' +
+        '<div class="hero-macro-row">' +
+          '<div class="hero-macro-col">' +
+            '<div class="hero-macro-top"><span class="hero-macro-name">蛋白质</span><span class="hero-macro-num num">' + summary.proteinG + '/' + t.proteinG + 'g</span></div>' +
+            '<div class="hero-macro-track"><div class="hero-macro-fill" style="width:' + proteinPct + '%;background:var(--accent-teal)"></div><div class="progress-tick" style="left:90%" title="90% 达标线"></div></div>' +
+          '</div>' +
+          '<div class="hero-macro-col">' +
+            '<div class="hero-macro-top"><span class="hero-macro-name">碳水</span><span class="hero-macro-num num">' + summary.carbsG + '/' + t.carbsG + 'g</span></div>' +
+            '<div class="hero-macro-track"><div class="hero-macro-fill" style="width:' + carbsPct + '%;background:var(--accent-sky)"></div></div>' +
+          '</div>' +
+          '<div class="hero-macro-col">' +
+            '<div class="hero-macro-top"><span class="hero-macro-name">脂肪</span><span class="hero-macro-num num">' + summary.fatG + '/' + t.fatG + 'g</span></div>' +
+            '<div class="hero-macro-track"><div class="hero-macro-fill" style="width:' + fatPct + '%;background:var(--accent-amber)"></div></div>' +
+          '</div>' +
+        '</div>' +
       '</section>' +
 
-      '<section class="quick-grid" aria-label="快捷记录">' +
-        '<button type="button" class="quick-btn" data-quick="diet">' +
-          '<span class="quick-icon" style="background:var(--accent-teal-soft);color:var(--accent-teal)">' + ICONS.plus + '</span><span>记饮食</span>' +
+      '<section class="bento-grid-2">' +
+        '<button type="button" class="bento-tile" data-bento-nav="workout">' +
+          '<div class="bento-tile-head"><span class="bento-tile-title">今日训练</span><span class="row-chevron">›</span></div>' +
+          '<div>' +
+            '<div class="bento-tile-big num">' + summary.netExerciseKcal + '<small>kcal</small></div>' +
+            '<div class="bento-tile-sub num">' + summary.workoutCount + ' 项 · 容量 ' + summary.strengthVolumeKg + ' kg</div>' +
+          '</div>' +
+          renderWorkoutMiniBarsSvg() +
         '</button>' +
-        '<button type="button" class="quick-btn" data-quick="workout">' +
-          '<span class="quick-icon" style="background:var(--accent-amber-soft);color:var(--accent-amber)">' + ICONS.bolt + '</span><span>记训练</span>' +
-        '</button>' +
-        '<button type="button" class="quick-btn" data-quick="body">' +
-          '<span class="quick-icon" style="background:var(--accent-rose-soft);color:var(--accent-rose)">' + ICONS.scale + '</span><span>记体重</span>' +
-        '</button>' +
-        '<button type="button" class="quick-btn" data-quick="sleep">' +
-          '<span class="quick-icon" style="background:var(--accent-indigo-soft);color:var(--accent-indigo)">' + ICONS.bed + '</span><span>记睡眠</span>' +
+        '<button type="button" class="bento-tile" data-bento-nav="sleep">' +
+          '<div class="bento-tile-head"><span class="bento-tile-title">昨晚睡眠</span><span class="row-chevron">›</span></div>' +
+          '<div>' +
+            '<div class="bento-tile-big num">' + formatDuration(summary.totalSleepMin) + '</div>' +
+            '<div class="bento-tile-sub">' + (summary.mainSleep ? escapeHtml(summary.mainSleep.bedTime) + '→' + escapeHtml(summary.mainSleep.wakeTime) + ' · ' + escapeHtml(summary.mainSleep.quality) + '分' : '点击记录睡眠') + '</div>' +
+          '</div>' +
+          '<div class="sleep-progress-wrap">' +
+            '<div class="sleep-progress-track"><div class="sleep-progress-fill" style="width:' + sleepPct + '%"></div></div>' +
+          '</div>' +
         '</button>' +
       '</section>' +
 
-      '<section class="mini-grid">' +
-        '<div class="mini-card">' +
-          '<div class="mini-label">今日训练</div>' +
-          '<div class="mini-big num">' + summary.netExerciseKcal + ' <span style="font-size:12px;font-weight:500;color:var(--text-secondary)">kcal</span></div>' +
-          '<div class="mini-sub num">容量 ' + summary.strengthVolumeKg + ' kg · ' + summary.workoutCount + ' 项</div>' +
+      '<section class="bento-weight-card" data-bento-nav="body" role="button" tabindex="0">' +
+        '<div class="bento-tile-head">' +
+          '<div>' +
+            '<span class="bento-tile-title">体重趋势</span>' +
+            '<div class="bento-tile-big num" style="margin-top:2px">' + escapeHtml(summary.effectiveWeightKg) + '<small>kg</small>' + (bfText ? ' <span class="badge badge-teal" style="vertical-align:middle">' + bfText + '</span>' : '') + '</div>' +
+          '</div>' +
+          '<span class="row-chevron">›</span>' +
         '</div>' +
-        '<div class="mini-card">' +
-          '<div class="mini-label">今日睡眠</div>' +
-          '<div class="mini-big num" style="color:var(--accent-indigo)">' + formatDuration(summary.totalSleepMin) + '</div>' +
-          '<div class="mini-sub">' + (summary.mainSleep ? escapeHtml(summary.mainSleep.bedTime) + ' → ' + escapeHtml(summary.mainSleep.wakeTime) + ' · ' + escapeHtml(summary.mainSleep.quality) + '分' : '尚未记录') + '</div>' +
-        '</div>' +
+        renderWeightSparklineSvg() +
       '</section>';
   }
 
@@ -2388,6 +2551,21 @@
       toggleBtn.addEventListener('click', function () { toggleDietComplete(ui.activeDate); });
     }
 
+    mainView.querySelectorAll('[data-bento-nav]').forEach(function (el) {
+      el.addEventListener('click', function () {
+        var dest = el.dataset.bentoNav;
+        if (dest === 'workout') {
+          switchTab('workout');
+        } else if (dest === 'body') {
+          ui.recordsSubTab = 'body';
+          switchTab('records');
+        } else if (dest === 'sleep') {
+          ui.recordsSubTab = 'sleep';
+          switchTab('records');
+        }
+      });
+    });
+
     mainView.querySelectorAll('[data-quick]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         var target = btn.dataset.quick;
@@ -2881,12 +3059,15 @@
     }
 
     dateNavBar.style.display = 'flex';
+    if (tabDockWrap) tabDockWrap.style.display = 'block';
+    if (fabQuickAdd) fabQuickAdd.style.display = 'grid';
     mainTabBar.style.display = 'grid';
     activeDateLabel.textContent = formatShortDate(ui.activeDate);
     var jumpInput = document.getElementById('dateJumpInput');
     if (jumpInput) jumpInput.value = ui.activeDate;
     var backTodayBtn = document.getElementById('btnBackToday');
     if (backTodayBtn) backTodayBtn.style.display = ui.activeDate === ui.todayDate ? 'none' : 'inline-flex';
+    renderWeekStrip();
 
     if (ui.tab === 'today') {
       mainView.innerHTML = renderTodayTab();
@@ -2954,6 +3135,10 @@
     btn.addEventListener('click', function () { switchTab(btn.dataset.tab); });
   });
 
+  if (fabQuickAdd) {
+    fabQuickAdd.addEventListener('click', openQuickAddSheet);
+  }
+
   document.getElementById('btnPrevDate').addEventListener('click', function () {
     ui.activeDate = Calc.addDays(ui.activeDate, -1);
     render();
@@ -2997,7 +3182,7 @@
     document.documentElement.setAttribute('data-theme', next);
     try { localStorage.setItem('fitpulse-theme', next); } catch (_) {}
     var metaTheme = document.querySelector('meta[name="theme-color"]');
-    if (metaTheme) metaTheme.setAttribute('content', next === 'light' ? '#f6faf8' : '#0b0e14');
+    if (metaTheme) metaTheme.setAttribute('content', next === 'light' ? '#f5f7f6' : '#0b0e14');
     if (themeToggleBtn) {
       themeToggleBtn.innerHTML = next === 'light' ? ICONS.moon : ICONS.sun;
       themeToggleBtn.title = next === 'light' ? '切换深色模式' : '切换浅色模式';

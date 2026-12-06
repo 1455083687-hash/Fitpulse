@@ -19,6 +19,8 @@
   --accent-teal: #2dd4bf;
   --accent-teal-soft: rgba(45, 212, 191, 0.14);
   --accent-emerald: #10b981;
+  --accent-sky: #38bdf8;
+  --accent-sky-soft: rgba(56, 189, 248, 0.15);
   --accent-amber: #f59e0b;
   --accent-amber-soft: rgba(245, 158, 11, 0.14);
   --accent-rose: #fb7185;
@@ -36,52 +38,58 @@
   --backdrop-bg: rgba(2, 6, 12, 0.72);
   --toast-bg: #1e293b;
   --toast-text: #e8edf5;
+  --dock-shadow: 0 10px 32px rgba(0, 0, 0, 0.45);
+  --fab-shadow: 0 8px 24px rgba(16, 185, 129, 0.36);
 
-  --radius-sm: 10px;
-  --radius-md: 14px;
-  --radius-lg: 18px;
-  --tabbar-h: 66px;
+  --radius-sm: 12px;
+  --radius-md: 16px;
+  --radius-lg: 22px;
+  --tabbar-h: 62px;
 }
 
-/* Fresh Healthy White Light Theme */
+/* Style A: Apple Health Minimalist Bento Light Theme */
 :root[data-theme="light"] {
   color-scheme: light;
-  --bg-outer: #e9f2ee;
-  --bg-app: #f6faf8;
+  --bg-outer: #eaeeec;
+  --bg-app: #f5f7f6;
   --bg-card: #ffffff;
-  --bg-elevated: #eef5f1;
-  --bg-input: #f3f8f5;
-  --bg-glass-top: rgba(246, 250, 248, 0.90);
-  --bg-glass-bottom: rgba(255, 255, 255, 0.96);
-  --border-subtle: rgba(15, 118, 110, 0.10);
-  --border-strong: rgba(15, 118, 110, 0.20);
-  --card-shadow: 0 2px 10px rgba(16, 48, 38, 0.045);
-  --shell-shadow: 0 0 48px rgba(16, 48, 38, 0.10);
+  --bg-elevated: #f1f5f3;
+  --bg-input: #f3f6f5;
+  --bg-glass-top: rgba(245, 247, 246, 0.88);
+  --bg-glass-bottom: rgba(255, 255, 255, 0.86);
+  --border-subtle: rgba(15, 23, 42, 0.055);
+  --border-strong: rgba(15, 23, 42, 0.12);
+  --card-shadow: 0 4px 20px rgba(15, 23, 42, 0.045), 0 1px 2px rgba(15, 23, 42, 0.025);
+  --shell-shadow: 0 0 56px rgba(15, 23, 42, 0.09);
 
-  --text-primary: #132620;
-  --text-secondary: #4a635b;
-  --text-muted: #789088;
+  --text-primary: #111827;
+  --text-secondary: #52606d;
+  --text-muted: #8b98a5;
 
-  --accent-teal: #0f9d7a;
-  --accent-teal-soft: rgba(15, 157, 122, 0.11);
+  --accent-teal: #10b981;
+  --accent-teal-soft: rgba(16, 185, 129, 0.12);
   --accent-emerald: #059669;
-  --accent-amber: #d97706;
-  --accent-amber-soft: rgba(217, 119, 6, 0.11);
-  --accent-rose: #e11d48;
-  --accent-rose-soft: rgba(225, 29, 72, 0.09);
-  --accent-indigo: #4f46e5;
-  --accent-indigo-soft: rgba(79, 70, 229, 0.10);
+  --accent-sky: #38bdf8;
+  --accent-sky-soft: rgba(56, 189, 248, 0.14);
+  --accent-amber: #f59e0b;
+  --accent-amber-soft: rgba(245, 158, 11, 0.12);
+  --accent-rose: #f43f5e;
+  --accent-rose-soft: rgba(244, 63, 94, 0.10);
+  --accent-indigo: #6366f1;
+  --accent-indigo-soft: rgba(99, 102, 241, 0.11);
 
   --btn-primary-text: #ffffff;
   --alert-rose-text: #9f1239;
   --alert-amber-text: #92400e;
   --alert-teal-text: #065f46;
   --chip-active-text: #3730a3;
-  --tick-color: rgba(19, 38, 32, 0.42);
-  --track-bg: rgba(15, 118, 110, 0.12);
-  --backdrop-bg: rgba(15, 30, 25, 0.36);
-  --toast-bg: #132620;
+  --tick-color: rgba(17, 24, 39, 0.32);
+  --track-bg: rgba(15, 23, 42, 0.08);
+  --backdrop-bg: rgba(15, 23, 42, 0.34);
+  --toast-bg: #111827;
   --toast-text: #ffffff;
+  --dock-shadow: 0 8px 30px rgba(15, 23, 42, 0.08), 0 1px 3px rgba(15, 23, 42, 0.04);
+  --fab-shadow: 0 8px 22px rgba(16, 185, 129, 0.34);
 }
 
 * {
@@ -146,13 +154,89 @@ body {
   position: relative;
   z-index: 20;
   background: var(--bg-glass-top);
-  backdrop-filter: blur(14px);
-  border-bottom: 1px solid var(--border-subtle);
-  padding: calc(12px + env(safe-area-inset-top, 0px)) 16px 12px;
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  padding: calc(12px + env(safe-area-inset-top, 0px)) 16px 8px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+}
+
+/* 7-Day Horizontal Calendar Strip (Style A) */
+.week-strip {
+  flex-shrink: 0;
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 4px;
+  padding: 2px 14px 10px;
+  background: var(--bg-glass-top);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.week-day-btn {
+  background: transparent;
+  border: none;
+  border-radius: 14px;
+  padding: 6px 2px 5px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  cursor: pointer;
+  color: var(--text-secondary);
+  transition: background-color 0.16s ease, color 0.16s ease, transform 0.12s ease;
+}
+
+.week-day-btn:active {
+  transform: scale(0.93);
+}
+
+.week-day-btn .wd-name {
+  font-size: 11px;
+  font-weight: 500;
+  opacity: 0.78;
+}
+
+.week-day-btn .wd-num {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.15;
+}
+
+.week-day-btn .wd-dot {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: transparent;
+  margin-top: 1px;
+}
+
+.week-day-btn.has-log .wd-dot {
+  background: var(--accent-teal);
+}
+
+.week-day-btn.is-today:not(.active) {
+  color: var(--accent-teal);
+  background: var(--accent-teal-soft);
+}
+
+.week-day-btn.active {
+  background: var(--accent-teal);
+  color: var(--btn-primary-text);
+  box-shadow: 0 4px 12px rgba(16, 185, 129, 0.28);
+}
+
+.week-day-btn.active .wd-name {
+  opacity: 0.92;
+}
+
+.week-day-btn.active.has-log .wd-dot {
+  background: currentColor;
+  opacity: 0.9;
 }
 
 .top-actions {
@@ -200,9 +284,10 @@ body {
 }
 
 .brand-title {
-  font-size: 15px;
-  font-weight: 600;
-  letter-spacing: 0.2px;
+  font-size: 19px;
+  font-weight: 800;
+  letter-spacing: -0.4px;
+  color: var(--text-primary);
 }
 
 .demo-pill {
@@ -287,10 +372,10 @@ body {
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior-y: contain;
-  padding: 14px 14px 20px;
+  padding: 14px 16px 96px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
 }
 
 /* Cards */
@@ -298,9 +383,9 @@ body {
   background: var(--bg-card);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
-  padding: 14px 15px;
+  padding: 16px 18px;
   box-shadow: var(--card-shadow);
-  transition: background-color 0.2s ease, border-color 0.2s ease;
+  transition: background-color 0.2s ease, border-color 0.2s ease, transform 0.14s ease;
 }
 
 .card-header {
@@ -361,7 +446,335 @@ body {
   color: var(--text-secondary);
 }
 
-/* Hero Calorie Ring */
+/* Style A Hero Calorie Ring Stage */
+.hero-card-a {
+  padding: 18px 18px 16px;
+}
+
+.hero-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.hero-stage-a {
+  display: grid;
+  grid-template-columns: 1fr 142px 1fr;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.hero-side-stat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 3px;
+}
+
+.hero-side-label {
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+
+.hero-side-val {
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: -0.4px;
+  color: var(--text-primary);
+}
+
+.hero-side-unit {
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+
+.ring-wrap-a {
+  position: relative;
+  width: 142px;
+  height: 142px;
+  margin: 0 auto;
+  display: grid;
+  place-items: center;
+}
+
+.ring-wrap-a svg {
+  transform: rotate(-90deg);
+  width: 142px;
+  height: 142px;
+}
+
+.ring-center-a {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 0 12px;
+}
+
+.ring-value-a {
+  font-size: 30px;
+  font-weight: 800;
+  letter-spacing: -1px;
+  line-height: 1.05;
+  color: var(--text-primary);
+}
+
+.ring-label-a {
+  font-size: 11px;
+  color: var(--text-secondary);
+  margin-top: 4px;
+  font-weight: 500;
+}
+
+.hero-tdee-note {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  margin-bottom: 14px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.hero-tdee-note strong {
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+.hero-macro-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+}
+
+.hero-macro-col {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.hero-macro-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.hero-macro-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.hero-macro-num {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.hero-macro-track {
+  position: relative;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--track-bg);
+  overflow: hidden;
+}
+
+.hero-macro-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.28s ease;
+}
+
+/* Bento Interactive Metric Cards with Micro-Charts */
+.bento-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px;
+}
+
+.bento-tile {
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  padding: 15px 15px 14px;
+  box-shadow: var(--card-shadow);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+  cursor: pointer;
+  text-align: left;
+  color: var(--text-primary);
+  transition: transform 0.14s ease, border-color 0.16s ease, background-color 0.16s ease;
+}
+
+.bento-tile:active {
+  transform: scale(0.975);
+}
+
+.bento-tile-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.bento-tile-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.bento-tile-big {
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: -0.5px;
+  line-height: 1.15;
+  color: var(--text-primary);
+}
+
+.bento-tile-big small {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  margin-left: 2px;
+}
+
+.bento-tile-sub {
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.mini-bars-svg {
+  width: 100%;
+  height: 36px;
+  display: block;
+}
+
+.sleep-progress-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sleep-progress-track {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--accent-indigo-soft);
+  overflow: hidden;
+}
+
+.sleep-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent-indigo);
+  transition: width 0.28s ease;
+}
+
+.bento-weight-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  padding: 16px 18px 14px;
+  box-shadow: var(--card-shadow);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transition: transform 0.14s ease, border-color 0.16s ease;
+}
+
+.bento-weight-card:active {
+  transform: scale(0.985);
+}
+
+.sparkline-svg {
+  width: 100%;
+  height: 58px;
+  display: block;
+}
+
+/* Floating Frosted-Glass Bottom Dock & Emerald + FAB */
+.tab-dock-wrap {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 0 12px calc(10px + env(safe-area-inset-bottom, 0px));
+  pointer-events: none;
+  z-index: 30;
+}
+
+.fab-quick-add {
+  position: absolute;
+  right: 16px;
+  bottom: calc(82px + env(safe-area-inset-bottom, 0px));
+  width: 50px;
+  height: 50px;
+  border-radius: 50%;
+  border: none;
+  background: var(--accent-teal);
+  color: var(--btn-primary-text);
+  box-shadow: var(--fab-shadow);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  z-index: 32;
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.16s ease;
+}
+
+.fab-quick-add:active {
+  transform: scale(0.91);
+}
+
+.quick-sheet-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+}
+
+.quick-sheet-btn {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 14px 12px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text-primary);
+  cursor: pointer;
+  text-align: left;
+  transition: transform 0.12s ease, border-color 0.15s ease;
+}
+
+.quick-sheet-btn:active {
+  transform: scale(0.97);
+}
+
+.quick-sheet-title {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.quick-sheet-sub {
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+/* Hero Calorie Ring (Legacy fallback kept for compatibility) */
 .hero-grid {
   display: grid;
   grid-template-columns: 126px 1fr;
@@ -842,19 +1255,21 @@ textarea.input {
   color: var(--text-muted);
 }
 
-/* Bottom Tab Bar */
+/* Bottom Tab Bar (Style A Floating Frosted-Glass Pill Dock) */
 .tab-bar {
-  flex-shrink: 0;
+  pointer-events: auto;
   position: relative;
   width: 100%;
-  min-height: calc(var(--tabbar-h) + env(safe-area-inset-bottom, 0px));
-  padding-bottom: env(safe-area-inset-bottom, 0px);
+  height: var(--tabbar-h);
   background: var(--bg-glass-bottom);
-  backdrop-filter: blur(16px);
-  border-top: 1px solid var(--border-subtle);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid var(--border-subtle);
+  border-radius: 26px;
+  box-shadow: var(--dock-shadow);
   display: grid;
   grid-template-columns: repeat(5, 1fr);
-  z-index: 30;
+  padding: 4px 6px;
   transition: background-color 0.2s ease, border-color 0.2s ease;
 }
 
