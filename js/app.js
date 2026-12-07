@@ -3211,14 +3211,33 @@
     if (e.target === sheet) closeSheet();
   });
 
-  // Block iOS Safari pinch-to-zoom & multi-touch zoom for native app feel
+  // Block iOS Safari pinch-to-zoom, multi-touch zoom, and outer-chrome rubber-band drag
   ['gesturestart', 'gesturechange', 'gestureend'].forEach(function (evtName) {
     document.addEventListener(evtName, function (e) {
       e.preventDefault();
     }, { passive: false });
   });
+  var rootTouchStartX = 0;
+  var rootTouchStartY = 0;
+  document.addEventListener('touchstart', function (e) {
+    if (e.touches && e.touches.length === 1) {
+      rootTouchStartX = e.touches[0].clientX;
+      rootTouchStartY = e.touches[0].clientY;
+    }
+  }, { passive: true });
   document.addEventListener('touchmove', function (e) {
     if (e.touches && e.touches.length > 1) {
+      e.preventDefault();
+      return;
+    }
+    if (!e.touches || e.touches.length !== 1) return;
+    var target = e.target;
+    if (target && target.closest && target.closest('.main-content, .sheet-body, .food-pick-list, .combo-strip, textarea')) {
+      return;
+    }
+    var dx = Math.abs(e.touches[0].clientX - rootTouchStartX);
+    var dy = Math.abs(e.touches[0].clientY - rootTouchStartY);
+    if (dx > 6 || dy > 6) {
       e.preventDefault();
     }
   }, { passive: false });

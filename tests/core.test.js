@@ -568,7 +568,7 @@
     assertEqual(htmlSrc.indexOf('id="sheetDragHandle"') !== -1, true, 'sheet grabber in html');
     assertEqual(htmlSrc.indexOf('离线 PWA') === -1, true, 'PWA badge removed');
     if (swSrc !== null) {
-      assertEqual(swSrc.indexOf("'fitpulse-v1-shell-18'") !== -1, true, 'sw cache bumped to shell-18');
+      assertEqual(swSrc.indexOf("'fitpulse-v1-shell-19'") !== -1, true, 'sw cache bumped to shell-19');
     }
 
     // Style A minimalist Bento layout checks
@@ -606,14 +606,27 @@
     // Global native lock + text selection disabled on UI chrome while preserved on inputs
     assertEqual(cssSrc.indexOf('-webkit-user-select: none;') !== -1 && cssSrc.indexOf('-webkit-touch-callout: none;') !== -1, true, 'disables iOS loupe/callout');
     assertEqual(cssSrc.indexOf('-webkit-user-select: text;') !== -1, true, 'keeps inputs selectable');
-    assertEqual(cssSrc.indexOf('position: fixed;') !== -1 && cssSrc.indexOf('overscroll-behavior: none;') !== -1, true, 'locks viewport against rubber-band bounce');
+
+    // Regression guard: html, body must NOT use position: fixed / inset: 0 / overflow: hidden,
+    // which clips the bottom dock at innerHeight on iOS standalone black-translucent PWAs!
+    var htmlBodyMatch = cssSrc.match(/html,\s*body\s*\{([^}]*)\}/);
+    assertEqual(Boolean(htmlBodyMatch && htmlBodyMatch[1]), true, 'html, body rule exists');
+    var htmlBodyBlock = htmlBodyMatch[1];
+    assertEqual(htmlBodyBlock.indexOf('min-height: var(--app-height, 100dvh);') !== -1, true, 'html, body expands to physical --app-height');
+    assertEqual(htmlBodyBlock.indexOf('position: fixed') === -1, true, 'html, body must not be position: fixed');
+    assertEqual(htmlBodyBlock.indexOf('inset: 0') === -1, true, 'html, body must not set inset: 0');
+    assertEqual(htmlBodyBlock.indexOf('overflow: hidden') === -1, true, 'html, body must not clip overflow');
+    assertEqual(htmlBodyBlock.indexOf('overscroll-behavior: none;') !== -1, true, 'prevents overscroll chain');
+
+    assertEqual(cssSrc.indexOf('padding: 14px 16px calc(96px + env(safe-area-inset-bottom, 0px));') !== -1, true, 'main-content clears dock + home indicator');
     assertEqual(cssSrc.indexOf('scroll-padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));') !== -1, true, 'scroll-padding clears floating dock');
     assertEqual(cssSrc.indexOf('.main-content::-webkit-scrollbar') !== -1, true, 'hides main web scrollbar');
     assertEqual(cssSrc.indexOf('.sheet-body::-webkit-scrollbar') !== -1, true, 'hides sheet web scrollbar');
 
-    // iOS Safari gesture & multi-touch zoom interception + header sheet swipe
+    // iOS Safari gesture, multi-touch zoom & non-scroll chrome drag interception + header sheet swipe
     assertEqual(appSrc.indexOf("'gesturestart', 'gesturechange', 'gestureend'") !== -1, true, 'blocks iOS gesture zoom');
     assertEqual(appSrc.indexOf('e.touches.length > 1') !== -1, true, 'blocks multi-touch pinch zoom');
+    assertEqual(appSrc.indexOf("target.closest('.main-content, .sheet-body, .food-pick-list, .combo-strip, textarea')") !== -1, true, 'blocks outer-chrome rubber-band drag without breaking scroll areas');
     assertEqual(appSrc.indexOf('bindSheetDragTarget(sheetHeaderEl)') !== -1, true, 'supports swipe-down on sheet header');
   });
 
