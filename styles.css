@@ -99,11 +99,14 @@
 
 html,
 body {
+  position: fixed;
+  inset: 0;
   margin: 0;
   padding: 0;
   width: 100%;
-  min-height: 100%;
-  min-height: var(--app-height, 100dvh);
+  height: 100%;
+  height: var(--app-height, 100dvh);
+  overflow: hidden;
   background: var(--bg-outer);
   color: var(--text-primary);
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
@@ -111,8 +114,30 @@ body {
   line-height: 1.45;
   -webkit-font-smoothing: antialiased;
   -webkit-text-size-adjust: 100%;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
   touch-action: manipulation;
-  overscroll-behavior-y: none;
+  overscroll-behavior: none;
+}
+
+input,
+textarea,
+select,
+[contenteditable="true"] {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+}
+
+img,
+svg {
+  -webkit-user-drag: none;
+  user-select: none;
+}
+
+:focus:not(:focus-visible) {
+  outline: none;
 }
 
 .num {
@@ -161,6 +186,7 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  touch-action: none;
 }
 
 /* 7-Day Horizontal Calendar Strip (Style A) */
@@ -174,6 +200,7 @@ body {
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
   border-bottom: 1px solid var(--border-subtle);
+  touch-action: none;
 }
 
 .week-day-btn {
@@ -340,6 +367,7 @@ body {
   width: 100%;
   height: 100%;
   opacity: 0;
+  font-size: 16px;
   cursor: pointer;
   border: none;
   padding: 0;
@@ -370,12 +398,42 @@ body {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
+  overflow-x: hidden;
   -webkit-overflow-scrolling: touch;
-  overscroll-behavior-y: contain;
+  touch-action: pan-y;
+  overscroll-behavior: contain;
+  scroll-padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+  scrollbar-width: none;
+  -ms-overflow-style: none;
   padding: 14px 16px 96px;
   display: flex;
   flex-direction: column;
   gap: 14px;
+}
+
+.main-content::-webkit-scrollbar {
+  display: none;
+}
+
+@keyframes viewFadeIn {
+  from {
+    opacity: 0.45;
+    transform: translateY(5px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.main-content.view-enter {
+  animation: viewFadeIn 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .main-content.view-enter {
+    animation: none;
+  }
 }
 
 /* Cards */
@@ -714,6 +772,7 @@ body {
   bottom: 0;
   padding: 0 12px calc(10px + env(safe-area-inset-bottom, 0px));
   pointer-events: none;
+  touch-action: none;
   z-index: 30;
 }
 
@@ -731,6 +790,7 @@ body {
   display: grid;
   place-items: center;
   cursor: pointer;
+  touch-action: none;
   z-index: 32;
   transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.16s ease;
 }
@@ -1400,6 +1460,7 @@ dialog.sheet::backdrop {
   justify-content: space-between;
   padding: 6px 16px 12px;
   border-bottom: 1px solid var(--border-subtle);
+  touch-action: none;
 }
 
 .sheet-header h3 {
@@ -1423,9 +1484,19 @@ dialog.sheet::backdrop {
 .sheet-body {
   padding: 14px 16px calc(20px + env(safe-area-inset-bottom, 0px));
   overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+
+.sheet-body::-webkit-scrollbar {
+  display: none;
 }
 
 /* Toast */
@@ -1656,6 +1727,8 @@ details.weekly-circ-box[open] > summary::after {
   scroll-snap-type: x proximity;
   scrollbar-width: none;
   -webkit-overflow-scrolling: touch;
+  touch-action: pan-x pan-y;
+  overscroll-behavior-x: contain;
 }
 
 .combo-strip::-webkit-scrollbar {

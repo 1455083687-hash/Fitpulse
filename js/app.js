@@ -3043,12 +3043,20 @@
   }
 
   function switchTab(tabName) {
+    var changed = ui.tab !== tabName;
     ui.tab = tabName;
     document.querySelectorAll('.tab-btn').forEach(function (b) {
       b.classList.toggle('active', b.dataset.tab === tabName);
     });
     render();
-    if (mainView) mainView.scrollTop = 0;
+    if (mainView) {
+      mainView.scrollTop = 0;
+      if (changed) {
+        mainView.classList.remove('view-enter');
+        void mainView.offsetWidth;
+        mainView.classList.add('view-enter');
+      }
+    }
   }
 
   function render() {
@@ -3203,25 +3211,44 @@
     if (e.target === sheet) closeSheet();
   });
 
+  // Block iOS Safari pinch-to-zoom & multi-touch zoom for native app feel
+  ['gesturestart', 'gesturechange', 'gestureend'].forEach(function (evtName) {
+    document.addEventListener(evtName, function (e) {
+      e.preventDefault();
+    }, { passive: false });
+  });
+  document.addEventListener('touchmove', function (e) {
+    if (e.touches && e.touches.length > 1) {
+      e.preventDefault();
+    }
+  }, { passive: false });
+
   // Swipe-down gesture on bottom sheet grabber / header to dismiss single-handedly
   var sheetDragEl = document.getElementById('sheetDragHandle');
+  var sheetHeaderEl = sheet.querySelector('.sheet-header');
   var sheetCardEl = sheet.querySelector('.sheet-inner');
   if (sheetDragEl && sheetCardEl) {
     var dragStartY = null;
     var dragDeltaY = 0;
-    sheetDragEl.addEventListener('touchstart', function (e) {
-      if (!e.touches || e.touches.length !== 1) return;
-      dragStartY = e.touches[0].clientY;
-      dragDeltaY = 0;
-      sheetCardEl.style.transition = 'none';
-    }, { passive: true });
-    sheetDragEl.addEventListener('touchmove', function (e) {
-      if (dragStartY === null || !e.touches || e.touches.length !== 1) return;
-      dragDeltaY = Math.max(0, e.touches[0].clientY - dragStartY);
-      if (dragDeltaY > 0) {
-        sheetCardEl.style.transform = 'translateY(' + dragDeltaY + 'px)';
-      }
-    }, { passive: true });
+    function bindSheetDragTarget(targetEl) {
+      if (!targetEl) return;
+      targetEl.addEventListener('touchstart', function (e) {
+        if (!e.touches || e.touches.length !== 1) return;
+        if (e.target && e.target.closest && e.target.closest('#sheetCloseBtn')) return;
+        dragStartY = e.touches[0].clientY;
+        dragDeltaY = 0;
+        sheetCardEl.style.transition = 'none';
+      }, { passive: true });
+      targetEl.addEventListener('touchmove', function (e) {
+        if (dragStartY === null || !e.touches || e.touches.length !== 1) return;
+        dragDeltaY = Math.max(0, e.touches[0].clientY - dragStartY);
+        if (dragDeltaY > 0) {
+          sheetCardEl.style.transform = 'translateY(' + dragDeltaY + 'px)';
+        }
+      }, { passive: true });
+      targetEl.addEventListener('touchend', finishSheetDrag);
+      targetEl.addEventListener('touchcancel', finishSheetDrag);
+    }
     function finishSheetDrag() {
       if (dragStartY === null) return;
       sheetCardEl.style.transition = '';
@@ -3231,8 +3258,8 @@
       dragDeltaY = 0;
       if (shouldClose) closeSheet();
     }
-    sheetDragEl.addEventListener('touchend', finishSheetDrag);
-    sheetDragEl.addEventListener('touchcancel', finishSheetDrag);
+    bindSheetDragTarget(sheetDragEl);
+    bindSheetDragTarget(sheetHeaderEl);
   }
 
   // Bootstrap IndexedDB + Persistence

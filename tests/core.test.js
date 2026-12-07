@@ -568,7 +568,7 @@
     assertEqual(htmlSrc.indexOf('id="sheetDragHandle"') !== -1, true, 'sheet grabber in html');
     assertEqual(htmlSrc.indexOf('离线 PWA') === -1, true, 'PWA badge removed');
     if (swSrc !== null) {
-      assertEqual(swSrc.indexOf("'fitpulse-v1-shell-17'") !== -1, true, 'sw cache bumped to shell-17');
+      assertEqual(swSrc.indexOf("'fitpulse-v1-shell-18'") !== -1, true, 'sw cache bumped to shell-18');
     }
 
     // Style A minimalist Bento layout checks
@@ -592,6 +592,29 @@
     var cacheName = match[1];
     assertEqual(changelogSrc.indexOf(cacheName) !== -1, true, 'CHANGELOG.md records current version: ' + cacheName);
     assertEqual(agentsSrc.indexOf('CHANGELOG.md') !== -1, true, 'AGENTS.md requires updating CHANGELOG.md before version bump');
+  });
+
+  test('Native app feel: viewport lock, anti-zoom guards, non-selectable chrome, and hidden web scrollbars', function () {
+    var htmlSrc = fetchTextSync('../index.html');
+    var cssSrc = fetchTextSync('../styles.css');
+    var appSrc = fetchTextSync('../js/app.js');
+    if (htmlSrc === null || cssSrc === null || appSrc === null) return;
+
+    // Viewport prevents pinch/double-tap zoom
+    assertEqual(htmlSrc.indexOf('maximum-scale=1.0') !== -1 && htmlSrc.indexOf('user-scalable=no') !== -1, true, 'viewport locks scale');
+
+    // Global native lock + text selection disabled on UI chrome while preserved on inputs
+    assertEqual(cssSrc.indexOf('-webkit-user-select: none;') !== -1 && cssSrc.indexOf('-webkit-touch-callout: none;') !== -1, true, 'disables iOS loupe/callout');
+    assertEqual(cssSrc.indexOf('-webkit-user-select: text;') !== -1, true, 'keeps inputs selectable');
+    assertEqual(cssSrc.indexOf('position: fixed;') !== -1 && cssSrc.indexOf('overscroll-behavior: none;') !== -1, true, 'locks viewport against rubber-band bounce');
+    assertEqual(cssSrc.indexOf('scroll-padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));') !== -1, true, 'scroll-padding clears floating dock');
+    assertEqual(cssSrc.indexOf('.main-content::-webkit-scrollbar') !== -1, true, 'hides main web scrollbar');
+    assertEqual(cssSrc.indexOf('.sheet-body::-webkit-scrollbar') !== -1, true, 'hides sheet web scrollbar');
+
+    // iOS Safari gesture & multi-touch zoom interception + header sheet swipe
+    assertEqual(appSrc.indexOf("'gesturestart', 'gesturechange', 'gestureend'") !== -1, true, 'blocks iOS gesture zoom');
+    assertEqual(appSrc.indexOf('e.touches.length > 1') !== -1, true, 'blocks multi-touch pinch zoom');
+    assertEqual(appSrc.indexOf('bindSheetDragTarget(sheetHeaderEl)') !== -1, true, 'supports swipe-down on sheet header');
   });
 
   function renderResults() {
