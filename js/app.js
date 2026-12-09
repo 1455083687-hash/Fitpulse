@@ -13,8 +13,8 @@
   var Charts = window.FitCharts;
   var Timer = window.FitTimer;
 
-  var APP_VERSION = 'v20';
-  var APP_CACHE_NAME = 'fitpulse-v1-shell-20';
+  var APP_VERSION = 'v21';
+  var APP_CACHE_NAME = 'fitpulse-v1-shell-21';
 
   var MEAL_LABELS = {
     breakfast: '早餐',
@@ -882,7 +882,7 @@
           '</div>' +
         '</div>' +
         '<div class="form-field">' +
-          '<input class="input" id="fSearch" placeholder="搜索食物，如：番茄炒蛋 / 鸡腿 熟 / 拿铁" />' +
+          '<input class="input" id="fSearch" placeholder="搜索食物，如：猪腱子 / 炸鸡排 / 巨无霸 / 鸡翅" />' +
         '</div>' +
         '<div class="chip-row" id="fCatChips">' +
           catChipsList.map(function (c) {
@@ -977,11 +977,15 @@
             return activeCat === '全部' || (f.category || '自定义') === activeCat;
           });
         }
-        var filtered = baseList.filter(function (f) {
+        function matchesFoodTokens(f) {
           if (tokens.length === 0) return true;
-          var haystack = (f.name + ' ' + (f.category || '')).toLowerCase();
+          var haystack = (f.name + ' ' + (f.category || '') + ' ' + (f.aliases || '')).toLowerCase();
           return tokens.every(function (t) { return haystack.indexOf(t) !== -1; });
-        });
+        }
+        var filtered = baseList.filter(matchesFoodTokens);
+        if (tokens.length > 0 && filtered.length === 0 && activeCat !== '全部') {
+          filtered = allList.filter(matchesFoodTokens);
+        }
         listEl.innerHTML = filtered.map(function (f) {
           var isSel = selectedFood && f.id === selectedFood.id;
           return '<button type="button" class="food-pick-item ' + (isSel ? 'selected' : '') + '" data-fid="' + escapeHtml(f.id) + '">' +
@@ -1659,7 +1663,7 @@
       '<div id="wStrengthPane" style="display:flex;flex-direction:column;gap:10px">' +
         '<div class="form-field">' +
           '<label>搜索动作（共 ' + allStrength.length + ' 项）</label>' +
-          '<input class="input" id="wsSearch" placeholder="如：卧推 / 深蹲 / 划船 / 飞鸟" />' +
+          '<input class="input" id="wsSearch" placeholder="如：史密斯 / 哈克 / 悍马机 / 龙门架 / 弯举 / 臀推" />' +
         '</div>' +
         '<div class="chip-row" id="wsMuscleChips">' +
           Cat.MUSCLE_GROUPS.map(function (mg) {
@@ -1783,12 +1787,20 @@
       }
 
       function renderExList(kw) {
-        var q = (kw || '').trim().toLowerCase();
-        var filtered = getAllStrengthExercises().filter(function (e) {
-          var mgOk = activeMuscle === '全部' || e.muscleGroup === activeMuscle || (activeMuscle === '自定义' && e.isCustom);
-          var kwOk = !q || e.name.toLowerCase().indexOf(q) !== -1 || (e.muscleGroup || '').toLowerCase().indexOf(q) !== -1;
-          return mgOk && kwOk;
+        var tokens = (kw || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
+        var allEx = getAllStrengthExercises();
+        function matchesExTokens(e) {
+          if (tokens.length === 0) return true;
+          var haystack = (e.name + ' ' + (e.muscleGroup || '') + ' ' + (e.aliases || '')).toLowerCase();
+          return tokens.every(function (t) { return haystack.indexOf(t) !== -1; });
+        }
+        var baseEx = allEx.filter(function (e) {
+          return activeMuscle === '全部' || e.muscleGroup === activeMuscle || (activeMuscle === '自定义' && e.isCustom);
         });
+        var filtered = baseEx.filter(matchesExTokens);
+        if (tokens.length > 0 && filtered.length === 0 && activeMuscle !== '全部') {
+          filtered = allEx.filter(matchesExTokens);
+        }
         exListEl.innerHTML = filtered.map(function (e) {
           var isSel = selectedEx && e.id === selectedEx.id;
           return '<button type="button" class="food-pick-item ' + (isSel ? 'selected' : '') + '" data-exid="' + escapeHtml(e.id) + '">' +

@@ -570,7 +570,7 @@
     assertEqual(htmlSrc.indexOf('id="sheetDragHandle"') !== -1, true, 'sheet grabber in html');
     assertEqual(htmlSrc.indexOf('离线 PWA') === -1, true, 'PWA badge removed');
     if (swSrc !== null) {
-      assertEqual(swSrc.indexOf("'fitpulse-v1-shell-20'") !== -1, true, 'sw cache bumped to shell-20');
+      assertEqual(swSrc.indexOf("'fitpulse-v1-shell-21'") !== -1, true, 'sw cache bumped to shell-21');
       assertEqual(swSrc.indexOf("'./js/charts.js'") !== -1 && swSrc.indexOf("'./js/timer.js'") !== -1, true, 'sw caches charts.js and timer.js');
     }
 
@@ -779,6 +779,61 @@
     assertEqual(cssSrc.indexOf('.hero-grid {') === -1, true, 'legacy .hero-grid removed');
     assertEqual(cssSrc.indexOf('.quick-grid {') === -1, true, 'legacy .quick-grid removed');
     assertEqual(cssSrc.indexOf('.macro-list {') === -1, true, 'legacy .macro-list removed');
+  });
+
+  // 30. Expanded workout catalog (110+ strength, 24 cardio) & expanded food catalog (500+ items incl. fried, burgers, chicken/pork cuts)
+  test('Expanded workout (110+ strength, 24 cardio) and food (500+ incl. fried, burgers, chicken cuts, pork shank) catalog integrity', function () {
+    var Cat = root.FitCatalog;
+    if (!Cat) return;
+
+    // Strength exercises: count, uniqueness, valid muscle groups, legacy name compatibility
+    assertEqual(Cat.BUILTIN_STRENGTH.length >= 110, true, 'strength catalog expanded to 110+ (got ' + Cat.BUILTIN_STRENGTH.length + ')');
+    var seenExId = {};
+    var seenExName = {};
+    for (var i = 0; i < Cat.BUILTIN_STRENGTH.length; i++) {
+      var ex = Cat.BUILTIN_STRENGTH[i];
+      if (seenExId[ex.id]) throw new Error('Duplicate strength id: ' + ex.id);
+      seenExId[ex.id] = true;
+      var en = String(ex.name || '').trim();
+      if (!en) throw new Error('Empty strength name: ' + ex.id);
+      if (seenExName[en]) throw new Error('Duplicate strength name: ' + en);
+      seenExName[en] = true;
+      if (Cat.MUSCLE_GROUPS.indexOf(ex.muscleGroup) === -1) {
+        throw new Error('Invalid muscleGroup for ' + ex.id + ': ' + ex.muscleGroup);
+      }
+    }
+    // Preserve exact legacy names for history matching
+    ['高位下拉', '直臂下压', '杠铃深蹲', '坐姿绳索划船', '杠铃平板卧推'].forEach(function (nm) {
+      assertEqual(Boolean(seenExName[nm]), true, 'preserves legacy exercise name: ' + nm);
+    });
+    // Spot-check newly added gym staples
+    ['ex-hack-squat', 'ex-smith-flat-bench', 'ex-tbar-row', 'ex-machine-row', 'ex-preacher-curl', 'ex-skull-crusher', 'ex-cable-lat-raise', 'ex-plank'].forEach(function (id) {
+      assertEqual(Boolean(seenExId[id]), true, 'new strength exercise exists: ' + id);
+    });
+
+    // Cardio activities: count, uniqueness, valid METs
+    assertEqual(Cat.BUILTIN_CARDIO.length >= 22, true, 'cardio catalog expanded to 22+ (got ' + Cat.BUILTIN_CARDIO.length + ')');
+    var seenCardio = {};
+    for (var j = 0; j < Cat.BUILTIN_CARDIO.length; j++) {
+      var cd = Cat.BUILTIN_CARDIO[j];
+      if (seenCardio[cd.id]) throw new Error('Duplicate cardio id: ' + cd.id);
+      seenCardio[cd.id] = true;
+      if (cd.inputMode === 'level') {
+        if (!cd.mets || !(cd.mets.low > 1 && cd.mets.medium >= cd.mets.low && cd.mets.high >= cd.mets.medium)) {
+          throw new Error('Invalid MET progression for cardio: ' + cd.id);
+        }
+      }
+    }
+    assertEqual(Boolean(seenCardio['cardio-stairmaster']), true, 'stairmaster cardio exists');
+    assertEqual(Boolean(seenCardio['cardio-badminton']), true, 'badminton cardio exists');
+
+    // Expanded foods: 500+ items, new 油炸烧烤 category, user-requested foods present
+    assertEqual(Cat.BUILTIN_FOODS.length >= 500, true, 'food catalog expanded to 500+ (got ' + Cat.BUILTIN_FOODS.length + ')');
+    assertEqual(Cat.FOOD_CATEGORIES.indexOf('油炸烧烤') !== -1, true, 'includes 油炸烧烤 category');
+    ['food-pork-shank-raw', 'food-pork-shank-cooked', 'food-fried-chicken-cutlet', 'food-korean-fried-chicken-spicy', 'food-mcd-bigmac', 'food-tastien-spicy-chicken', 'food-chicken-feet-braised', 'food-chicken-drumette-cooked', 'food-chicken-tender-cooked', 'food-fried-crispy-pork'].forEach(function (fid) {
+      var found = Cat.BUILTIN_FOODS.find(function (f) { return f.id === fid; });
+      assertEqual(Boolean(found), true, 'requested food exists: ' + fid);
+    });
   });
 
   function renderResults() {
