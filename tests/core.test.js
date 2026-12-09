@@ -570,7 +570,7 @@
     assertEqual(htmlSrc.indexOf('id="sheetDragHandle"') !== -1, true, 'sheet grabber in html');
     assertEqual(htmlSrc.indexOf('离线 PWA') === -1, true, 'PWA badge removed');
     if (swSrc !== null) {
-      assertEqual(swSrc.indexOf("'fitpulse-v1-shell-21'") !== -1, true, 'sw cache bumped to shell-21');
+      assertEqual(swSrc.indexOf("'fitpulse-v1-shell-22'") !== -1, true, 'sw cache bumped to shell-22');
       assertEqual(swSrc.indexOf("'./js/charts.js'") !== -1 && swSrc.indexOf("'./js/timer.js'") !== -1, true, 'sw caches charts.js and timer.js');
     }
 
@@ -826,6 +826,42 @@
     }
     assertEqual(Boolean(seenCardio['cardio-stairmaster']), true, 'stairmaster cardio exists');
     assertEqual(Boolean(seenCardio['cardio-badminton']), true, 'badminton cardio exists');
+
+    // Drop Set support: computeDropSetWeight, history preservation, backup validation, fly drop-set aliases
+    assertEqual(Calc.computeDropSetWeight(40), 32, '40kg drops to 32kg');
+    assertEqual(Calc.computeDropSetWeight(12.5), 10, '12.5kg drops to 10kg');
+    assertEqual(Calc.computeDropSetWeight(0.5), 0, '0.5kg drops to 0kg');
+    assertEqual(Calc.computeDropSetWeight(0), 0, '0kg stays 0kg');
+
+    var dropLast = Calc.getLastStrengthWorkout('哑铃侧平举', [
+      {
+        id: 'wd1', date: '2026-12-09', type: 'strength', name: '哑铃侧平举', isUnilateral: true,
+        sets: [{ weightKg: 10, reps: 12 }, { weightKg: 8, reps: 12, isDrop: true }, { weightKg: 6.5, reps: 15, isDrop: true }],
+        updatedAt: '2026-12-09T17:00:00Z'
+      }
+    ]);
+    assertEqual(Boolean(dropLast && dropLast.sets[1].isDrop && dropLast.sets[2].isDrop), true, 'getLastStrengthWorkout preserves isDrop flag');
+
+    var basePayload = {
+      schemaVersion: 1,
+      profileSnapshots: [{ id: 'p1', effectiveDate: '2026-12-01', gender: 'male', age: 26, heightCm: 176, initialWeightKg: 75, activityFactor: 1.3, goalMode: 'fat_loss', updatedAt: '2026-12-01T00:00:00Z' }],
+      dietLogs: [], dietCompletions: [], bodyLogs: [], sleepLogs: [],
+      workoutLogs: [{ id: 'w1', date: '2026-12-09', type: 'strength', name: '蝴蝶机夹胸', sets: [{ weightKg: 40, reps: 12 }, { weightKg: 32, reps: 12, isDrop: true }], updatedAt: '2026-12-09T17:00:00Z' }]
+    };
+    assertEqual(Calc.validateBackupPayload(basePayload, 1).valid, true, 'backup accepts boolean isDrop');
+    basePayload.workoutLogs[0].sets[1].isDrop = 'yes';
+    assertEqual(Calc.validateBackupPayload(basePayload, 1).valid, false, 'backup rejects non-boolean isDrop');
+
+    assertEqual(Boolean(seenExId['ex-seated-lat-raise'] && seenExId['ex-incline-lat-raise']), true, 'added seated & incline lateral raise');
+    var flyDropHits = Cat.BUILTIN_STRENGTH.filter(function (e) {
+      return (e.name + ' ' + (e.aliases || '')).indexOf('飞鸟递减组') !== -1;
+    });
+    assertEqual(flyDropHits.length >= 10, true, 'fly drop-set alias matches chest/shoulder/rear-delt flys');
+
+    var appSrcCheck = fetchTextSync('../js/app.js');
+    if (appSrcCheck !== null) {
+      assertEqual(appSrcCheck.indexOf('id="btnAddDropSet"') !== -1 && appSrcCheck.indexOf('data-toggle-drop=') !== -1, true, 'UI exposes +递减组 button and set drop toggle');
+    }
 
     // Expanded foods: 500+ items, new 油炸烧烤 category, user-requested foods present
     assertEqual(Cat.BUILTIN_FOODS.length >= 500, true, 'food catalog expanded to 500+ (got ' + Cat.BUILTIN_FOODS.length + ')');

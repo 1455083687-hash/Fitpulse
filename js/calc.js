@@ -244,6 +244,17 @@
   }
 
   /**
+   * Compute suggested drop-set weight (~20% reduction, rounded to nearest 0.5 kg).
+   */
+  function computeDropSetWeight(prevWeightKg) {
+    var w = Number(prevWeightKg);
+    if (!Number.isFinite(w) || w <= 0) return 0;
+    var next = Math.round(w * 0.8 * 2) / 2;
+    if (next >= w) next = Math.max(0, Math.round((w - 0.5) * 2) / 2);
+    return next;
+  }
+
+  /**
    * Strength total volume: sum(weightKg * reps) * (isUnilateral ? 2 : 1)
    */
   function calculateStrengthVolume(sets, isUnilateral) {
@@ -819,7 +830,8 @@
         }
         for (var si = 0; si < wl.sets.length; si++) {
           var st = wl.sets[si];
-          if (!st || typeof st !== 'object' || !isNonNegNumber(st.weightKg) || !isNonNegNumber(st.reps) || st.reps <= 0) {
+          if (!st || typeof st !== 'object' || !isNonNegNumber(st.weightKg) || !isNonNegNumber(st.reps) || st.reps <= 0 ||
+              (st.isDrop !== undefined && typeof st.isDrop !== 'boolean')) {
             return { valid: false, error: 'workoutLogs.sets 存在非法的重量或次数。' };
           }
         }
@@ -1105,7 +1117,9 @@
       isUnilateral: Boolean(latest.isUnilateral),
       durationMin: latest.durationMin || 0,
       sets: latest.sets.map(function (s) {
-        return { weightKg: s.weightKg, reps: s.reps };
+        var cloned = { weightKg: s.weightKg, reps: s.reps };
+        if (s.isDrop) cloned.isDrop = true;
+        return cloned;
       })
     };
   }
@@ -1437,6 +1451,7 @@
     calculateACSMMet: calculateACSMMet,
     calculateCardioNetKcal: calculateCardioNetKcal,
     calculateStrengthNetKcal: calculateStrengthNetKcal,
+    computeDropSetWeight: computeDropSetWeight,
     calculateStrengthVolume: calculateStrengthVolume,
     getWorkoutNetKcal: getWorkoutNetKcal,
     getSleepIntervalRange: getSleepIntervalRange,

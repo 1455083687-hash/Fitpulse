@@ -13,8 +13,8 @@
   var Charts = window.FitCharts;
   var Timer = window.FitTimer;
 
-  var APP_VERSION = 'v21';
-  var APP_CACHE_NAME = 'fitpulse-v1-shell-21';
+  var APP_VERSION = 'v22';
+  var APP_CACHE_NAME = 'fitpulse-v1-shell-22';
 
   var MEAL_LABELS = {
     breakfast: '早餐',
@@ -1430,7 +1430,7 @@
           var detail = '';
           if (w.type === 'strength') {
             var vol = Calc.calculateStrengthVolume(w.sets, w.isUnilateral);
-            var setStr = (w.sets || []).map(function (s) { return escapeHtml(s.weightKg) + 'kg×' + escapeHtml(s.reps); }).join(' / ');
+            var setStr = (w.sets || []).map(function (s) { return (s.isDrop ? '↓' : '') + escapeHtml(s.weightKg) + 'kg×' + escapeHtml(s.reps); }).join(' / ');
             detail = (w.sets || []).length + ' 组 · 容量 ' + escapeHtml(vol) + ' kg' + (w.durationMin ? ' · ' + escapeHtml(w.durationMin) + '分' : '') + '<br/>' + setStr;
           } else if (typeof w.speedKmh === 'number' && w.speedKmh > 0) {
             var paceStr = Calc.formatPace(Calc.speedKmhToPaceSec(w.speedKmh));
@@ -1442,12 +1442,14 @@
             var intLabel = w.intensity === 'high' ? '高强度' : w.intensity === 'low' ? '低强度' : '中强度';
             detail = intLabel + '（MET ' + escapeHtml(w.met) + '） · ' + escapeHtml(w.durationMin) + ' 分钟';
           }
+          var hasDropSet = w.type === 'strength' && Array.isArray(w.sets) && w.sets.some(function (s) { return Boolean(s.isDrop); });
           return '<div class="item-row item-row-tap" data-edit-workout="' + escapeHtml(w.id) + '">' +
             '<div class="item-main">' +
               '<div class="item-title">' +
                 escapeHtml(w.name) +
                 (w.type === 'strength' ? '<span class="badge badge-amber">' + escapeHtml(w.muscleGroup || '力量') + '</span>' : '<span class="badge badge-teal">有氧</span>') +
                 (w.isUnilateral ? '<span class="badge badge-muted">单侧×2</span>' : '') +
+                (hasDropSet ? '<span class="badge badge-indigo">递减组</span>' : '') +
                 (isManual ? '<span class="badge badge-indigo">自定</span>' : '') +
               '</div>' +
               '<div class="item-meta num">' + detail + '</div>' +
@@ -1532,7 +1534,11 @@
                 muscleGroup: w.muscleGroup || '力量',
                 isUnilateral: Boolean(w.isUnilateral),
                 durationMin: w.durationMin || 0,
-                sets: (w.sets || []).map(function (s) { return { weightKg: s.weightKg, reps: s.reps }; })
+                sets: (w.sets || []).map(function (s) {
+                  var copy = { weightKg: s.weightKg, reps: s.reps };
+                  if (s.isDrop) copy.isDrop = true;
+                  return copy;
+                })
               };
             }
             return {
@@ -1597,7 +1603,11 @@
           muscleGroup: item.muscleGroup || '力量',
           isUnilateral: latest ? latest.isUnilateral : Boolean(item.isUnilateral),
           durationMin: item.durationMin || 0,
-          sets: useSets.map(function (s) { return { weightKg: s.weightKg, reps: s.reps }; }),
+          sets: useSets.map(function (s) {
+            var copy = { weightKg: s.weightKg, reps: s.reps };
+            if (s.isDrop) copy.isDrop = true;
+            return copy;
+          }),
           createdAt: ts,
           updatedAt: ts
         };
@@ -1649,7 +1659,7 @@
     var lastHistoryDate = (!isEditing && initPreset.lastDate) ? initPreset.lastDate : null;
     var activeMuscle = '全部';
     var sets = (isEditing && editingWorkout.type === 'strength' && Array.isArray(editingWorkout.sets) && editingWorkout.sets.length > 0)
-      ? editingWorkout.sets.map(function (s) { return { weightKg: s.weightKg, reps: s.reps }; })
+      ? editingWorkout.sets.map(function (s) { var o = { weightKg: s.weightKg, reps: s.reps }; if (s.isDrop) o.isDrop = true; return o; })
       : initPreset.sets;
 
     var html = '' +
@@ -1685,7 +1695,13 @@
             '</div>' +
           '</div>' +
         '</div>' +
-        '<div class="row-between"><label style="font-size:12px;color:var(--text-secondary)">组数明细（kg × 次）</label><button type="button" class="btn btn-secondary btn-sm" id="btnAddSet">+ 加一组</button></div>' +
+        '<div class="row-between">' +
+          '<label style="font-size:12px;color:var(--text-secondary)">组数明细（kg × 次 · 点组号可切递减组）</label>' +
+          '<div class="row-gap">' +
+            '<button type="button" class="btn btn-secondary btn-sm" id="btnAddDropSet">+ 递减组</button>' +
+            '<button type="button" class="btn btn-secondary btn-sm" id="btnAddSet">+ 加一组</button>' +
+          '</div>' +
+        '</div>' +
         '<div id="wsSetsContainer" style="display:flex;flex-direction:column;gap:6px"></div>' +
         '<div class="rest-inline-bar" id="wsRestBar">' +
           '<span class="rest-inline-label">组间休息</span>' +
@@ -1829,14 +1845,22 @@
 
       function renderSets() {
         setsWrap.innerHTML = sets.map(function (s, idx) {
+          var isDrop = Boolean(s.isDrop);
           return '<div class="set-row">' +
-            '<span class="card-subtitle num">#' + (idx + 1) + '</span>' +
+            '<button type="button" class="set-tag-btn num ' + (isDrop ? 'is-drop' : '') + '" data-toggle-drop="' + idx + '" title="点击切换正式组/递减组">' + (isDrop ? '↓递减' : '#' + (idx + 1)) + '</button>' +
             '<input class="input num" type="number" step="0.5" min="0" data-set-w="' + idx + '" value="' + s.weightKg + '" placeholder="重量 kg" />' +
             '<input class="input num" type="number" step="1" min="1" data-set-r="' + idx + '" value="' + s.reps + '" placeholder="次数" />' +
             '<button type="button" class="icon-del" data-del-set="' + idx + '">✕</button>' +
           '</div>';
         }).join('');
 
+        setsWrap.querySelectorAll('[data-toggle-drop]').forEach(function (el) {
+          el.addEventListener('click', function () {
+            var i = Number(el.dataset.toggleDrop);
+            sets[i].isDrop = !sets[i].isDrop;
+            renderSets();
+          });
+        });
         setsWrap.querySelectorAll('[data-set-w]').forEach(function (el) {
           el.addEventListener('input', function () {
             sets[Number(el.dataset.setW)].weightKg = Math.max(0, Number(el.value) || 0);
@@ -1880,6 +1904,14 @@
         updateStrengthPreview();
       });
 
+      root.querySelector('#btnAddDropSet').addEventListener('click', function () {
+        var last = sets[sets.length - 1] || { weightKg: 20, reps: 12 };
+        var droppedW = Calc.computeDropSetWeight(last.weightKg);
+        sets.push({ weightKg: droppedW, reps: last.reps, isDrop: true });
+        renderSets();
+        updateStrengthPreview();
+      });
+
       root.querySelector('#btnSaveStrength').addEventListener('click', function () {
         var ts = nowIso();
         var man = manInput.value.trim() !== '' ? Number(manInput.value) : undefined;
@@ -1892,7 +1924,11 @@
           muscleGroup: selectedEx.muscleGroup,
           isUnilateral: uniSel.value === 'yes',
           durationMin: Math.max(0, Number(durInput.value) || 0),
-          sets: sets.map(function (s) { return { weightKg: Math.max(0, Number(s.weightKg) || 0), reps: Math.max(1, Number(s.reps) || 1) }; }),
+          sets: sets.map(function (s) {
+            var item = { weightKg: Math.max(0, Number(s.weightKg) || 0), reps: Math.max(1, Number(s.reps) || 1) };
+            if (s.isDrop) item.isDrop = true;
+            return item;
+          }),
           manualNetKcal: typeof man === 'number' ? Math.round(man) : undefined,
           createdAt: isEditing ? editingWorkout.createdAt : ts,
           updatedAt: ts
