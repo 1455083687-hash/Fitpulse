@@ -1,5 +1,11 @@
+# Exclude non-runtime documentation, tests, and config from Cloudflare Workers static assets
 docs/
 tests/
 AGENTS.md
+CHANGELOG.md
+README.md
 wrangler.jsonc
 .assetsignore
+.git/
+.gitignore
+.DS_Store

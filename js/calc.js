@@ -467,13 +467,93 @@
   }
 
   /**
-   * Summarize a single day's metrics.
+   * Build O(1) date lookup maps across all log stores to avoid repeated full-array scans.
    */
-  function summarizeDay(dateStr, state) {
+  function buildStateIndex(state) {
+    var dietByDate = {};
+    var workoutByDate = {};
+    var sleepByDate = {};
+    var bodyByDate = {};
+    var completionByDate = {};
+    var loggedDates = {};
+
+    if (!state) {
+      return {
+        dietByDate: dietByDate,
+        workoutByDate: workoutByDate,
+        sleepByDate: sleepByDate,
+        bodyByDate: bodyByDate,
+        completionByDate: completionByDate,
+        loggedDates: loggedDates
+      };
+    }
+
+    var dietLogs = state.dietLogs || [];
+    for (var i = 0; i < dietLogs.length; i++) {
+      var d = dietLogs[i];
+      if (!d || !d.date) continue;
+      if (!dietByDate[d.date]) dietByDate[d.date] = [];
+      dietByDate[d.date].push(d);
+      loggedDates[d.date] = true;
+    }
+
+    var workoutLogs = state.workoutLogs || [];
+    for (var j = 0; j < workoutLogs.length; j++) {
+      var w = workoutLogs[j];
+      if (!w || !w.date) continue;
+      if (!workoutByDate[w.date]) workoutByDate[w.date] = [];
+      workoutByDate[w.date].push(w);
+      loggedDates[w.date] = true;
+    }
+
+    var sleepLogs = state.sleepLogs || [];
+    for (var k = 0; k < sleepLogs.length; k++) {
+      var s = sleepLogs[k];
+      if (!s || !s.date) continue;
+      if (!sleepByDate[s.date]) sleepByDate[s.date] = [];
+      sleepByDate[s.date].push(s);
+      loggedDates[s.date] = true;
+    }
+
+    var bodyLogs = state.bodyLogs || [];
+    for (var b = 0; b < bodyLogs.length; b++) {
+      var bl = bodyLogs[b];
+      if (!bl || !bl.date) continue;
+      loggedDates[bl.date] = true;
+      var prevB = bodyByDate[bl.date];
+      if (!prevB || (bl.updatedAt || '') > (prevB.updatedAt || '')) {
+        bodyByDate[bl.date] = bl;
+      }
+    }
+
+    var completions = state.dietCompletions || [];
+    for (var c = 0; c < completions.length; c++) {
+      var dc = completions[c];
+      if (!dc || !dc.date) continue;
+      var prevC = completionByDate[dc.date];
+      if (!prevC || (dc.updatedAt || '') > (prevC.updatedAt || '')) {
+        completionByDate[dc.date] = dc;
+      }
+    }
+
+    return {
+      dietByDate: dietByDate,
+      workoutByDate: workoutByDate,
+      sleepByDate: sleepByDate,
+      bodyByDate: bodyByDate,
+      completionByDate: completionByDate,
+      loggedDates: loggedDates
+    };
+  }
+
+  /**
+   * Summarize a single day's metrics. Accepts an optional prebuilt index from buildStateIndex.
+   */
+  function summarizeDay(dateStr, state, index) {
     var profile = getEffectiveProfile(dateStr, state.profileSnapshots);
     var effectiveWeightKg = getEffectiveWeight(dateStr, state.bodyLogs, profile.initialWeightKg);
 
-    var dayMeals = state.dietLogs.filter(function (x) { return x.date === dateStr; });
+    var dayMeals = index ? (index.dietByDate[dateStr] || []) : state.dietLogs.filter(function (x) { return x.date === dateStr; });
     var intakeKcal = 0;
     var proteinG = 0;
     var carbsG = 0;
@@ -485,7 +565,7 @@
       fatG += dayMeals[i].fatG;
     }
 
-    var dayWorkouts = state.workoutLogs.filter(function (x) { return x.date === dateStr; });
+    var dayWorkouts = index ? (index.workoutByDate[dateStr] || []) : state.workoutLogs.filter(function (x) { return x.date === dateStr; });
     var netExerciseKcal = 0;
     var strengthVolumeKg = 0;
     for (var j = 0; j < dayWorkouts.length; j++) {
@@ -496,13 +576,13 @@
     }
 
     var targets = calculateDailyTargets(profile, effectiveWeightKg, netExerciseKcal);
-    var completionRec = pickLatestForDate(state.dietCompletions, 'date', dateStr);
+    var completionRec = index ? (index.completionByDate[dateStr] || null) : pickLatestForDate(state.dietCompletions, 'date', dateStr);
     var hasDietLogs = dayMeals.length > 0;
     var isDietComplete = Boolean(completionRec && completionRec.isComplete && hasDietLogs);
     var netBalanceKcal = round0(intakeKcal - targets.tdee);
     var proteinMet = isDietComplete && proteinG >= targets.proteinG * 0.9;
 
-    var daySleeps = state.sleepLogs.filter(function (x) { return x.date === dateStr; });
+    var daySleeps = index ? (index.sleepByDate[dateStr] || []) : state.sleepLogs.filter(function (x) { return x.date === dateStr; });
     var totalSleepMin = 0;
     var mainSleep = null;
     for (var k = 0; k < daySleeps.length; k++) {
@@ -512,7 +592,7 @@
       if (sItem.isMain) mainSleep = sItem;
     }
 
-    var dayBody = pickLatestForDate(state.bodyLogs, 'date', dateStr);
+    var dayBody = index ? (index.bodyByDate[dateStr] || null) : pickLatestForDate(state.bodyLogs, 'date', dateStr);
 
     return {
       date: dateStr,
@@ -539,7 +619,7 @@
   /**
    * Summarize a 7-day cycle with strict missing-value handling per PRD.
    */
-  function summarizeCycle(startDate, endDate, todayStr, state) {
+  function summarizeCycle(startDate, endDate, todayStr, state, index) {
     var dates = [];
     for (var i = 0; i < 7; i++) {
       dates.push(addDays(startDate, i));
@@ -548,7 +628,8 @@
     var isInProgress = todayStr >= startDate && todayStr <= endDate;
     var elapsedDays = isInProgress ? diffDays(startDate, todayStr) + 1 : (todayStr > endDate ? 7 : 0);
 
-    var dailySummaries = dates.map(function (d) { return summarizeDay(d, state); });
+    var stateIndex = index || buildStateIndex(state);
+    var dailySummaries = dates.map(function (d) { return summarizeDay(d, state, stateIndex); });
     // For an in-progress cycle, exclude future dates (> todayStr) from aggregate stats
     var effectiveDays = isInProgress
       ? dailySummaries.filter(function (d) { return d.date <= todayStr; })
@@ -855,6 +936,30 @@
       }
     }
 
+    if (payload.workoutTemplates !== undefined) {
+      if (!Array.isArray(payload.workoutTemplates)) {
+        return { valid: false, error: 'workoutTemplates 必须为数组。' };
+      }
+      for (var wt = 0; wt < payload.workoutTemplates.length; wt++) {
+        var tpl = payload.workoutTemplates[wt];
+        if (!tpl || !isSafeId(tpl.id) || typeof tpl.name !== 'string' || !tpl.name.trim() ||
+            !Array.isArray(tpl.items) || tpl.items.length === 0) {
+          return { valid: false, error: 'workoutTemplates 存在非法模板结构。' };
+        }
+        for (var ti = 0; ti < tpl.items.length; ti++) {
+          var tItem = tpl.items[ti];
+          if (!tItem || (tItem.type !== 'strength' && tItem.type !== 'cardio') ||
+              typeof tItem.name !== 'string' || !tItem.name.trim()) {
+            return { valid: false, error: 'workoutTemplates.items 存在非法动作项。' };
+          }
+        }
+      }
+    }
+
+    if (payload.lastBackupAt !== undefined && payload.lastBackupAt !== null && typeof payload.lastBackupAt !== 'string') {
+      return { valid: false, error: 'lastBackupAt 字段格式无效。' };
+    }
+
     return {
       valid: true,
       counts: {
@@ -1147,6 +1252,172 @@
     return null;
   }
 
+  /**
+   * Collect deduplicated, chronologically sorted weight trend points within [endDate-(rangeDays-1), endDate].
+   */
+  function getWeightTrendPoints(bodyLogs, endDate, rangeDays) {
+    var days = Math.max(1, Number(rangeDays) || 7);
+    var startDate = addDays(endDate, -(days - 1));
+    var byDate = {};
+    var list = Array.isArray(bodyLogs) ? bodyLogs : [];
+
+    for (var i = 0; i < list.length; i++) {
+      var b = list[i];
+      if (!b || !b.date || b.date < startDate || b.date > endDate) continue;
+      if (typeof b.weightKg !== 'number' || !Number.isFinite(b.weightKg) || b.weightKg < 25 || b.weightKg > 250) continue;
+      var prev = byDate[b.date];
+      if (!prev || (b.updatedAt || '') > (prev.updatedAt || '')) {
+        byDate[b.date] = b;
+      }
+    }
+
+    var points = Object.keys(byDate).sort().map(function (dk) {
+      return {
+        date: dk,
+        weightKg: byDate[dk].weightKg,
+        bodyFatPct: typeof byDate[dk].bodyFatPct === 'number' ? byDate[dk].bodyFatPct : null
+      };
+    });
+
+    var minKg = null;
+    var maxKg = null;
+    var deltaKg = null;
+    if (points.length > 0) {
+      minKg = points[0].weightKg;
+      maxKg = points[0].weightKg;
+      for (var j = 1; j < points.length; j++) {
+        if (points[j].weightKg < minKg) minKg = points[j].weightKg;
+        if (points[j].weightKg > maxKg) maxKg = points[j].weightKg;
+      }
+      if (points.length >= 2) {
+        deltaKg = round1(points[points.length - 1].weightKg - points[0].weightKg);
+      }
+    }
+
+    return {
+      startDate: startDate,
+      endDate: endDate,
+      rangeDays: days,
+      points: points,
+      minKg: minKg,
+      maxKg: maxKg,
+      deltaKg: deltaKg
+    };
+  }
+
+  /**
+   * Return distinct logged strength exercise names ordered by most recent usage then frequency.
+   */
+  function getLoggedStrengthExerciseNames(workoutLogs) {
+    var map = {};
+    var list = Array.isArray(workoutLogs) ? workoutLogs : [];
+    for (var i = 0; i < list.length; i++) {
+      var w = list[i];
+      if (!w || w.type !== 'strength' || !w.name || !Array.isArray(w.sets) || w.sets.length === 0) continue;
+      if (!map[w.name]) {
+        map[w.name] = { name: w.name, count: 0, lastDate: w.date || '' };
+      }
+      map[w.name].count += 1;
+      if ((w.date || '') > map[w.name].lastDate) {
+        map[w.name].lastDate = w.date || '';
+      }
+    }
+    return Object.keys(map).map(function (k) { return map[k]; }).sort(function (a, b) {
+      if (a.lastDate !== b.lastDate) return a.lastDate < b.lastDate ? 1 : -1;
+      return b.count - a.count;
+    });
+  }
+
+  /**
+   * Build progressive overload time series for a specific strength exercise (grouped per day).
+   * Estimated 1RM uses Epley formula: weight * (1 + reps / 30) for reps > 1.
+   */
+  function getExerciseProgressSeries(exerciseName, workoutLogs, limit) {
+    var maxPts = limit || 24;
+    if (!exerciseName || !Array.isArray(workoutLogs)) {
+      return { exerciseName: exerciseName || '', points: [], prWeightKg: null, prEst1RM: null, prVolumeKg: null };
+    }
+    var byDate = {};
+    for (var i = 0; i < workoutLogs.length; i++) {
+      var w = workoutLogs[i];
+      if (!w || w.type !== 'strength' || w.name !== exerciseName || !w.date || !Array.isArray(w.sets) || w.sets.length === 0) continue;
+      if (!byDate[w.date]) {
+        byDate[w.date] = { date: w.date, maxWeightKg: 0, est1RM: 0, volumeKg: 0, setsCount: 0 };
+      }
+      var bucket = byDate[w.date];
+      bucket.volumeKg = round1(bucket.volumeKg + calculateStrengthVolume(w.sets, w.isUnilateral));
+      bucket.setsCount += w.sets.length;
+      for (var s = 0; s < w.sets.length; s++) {
+        var wt = Number(w.sets[s].weightKg) || 0;
+        var reps = Number(w.sets[s].reps) || 0;
+        if (wt > bucket.maxWeightKg) bucket.maxWeightKg = round1(wt);
+        if (wt > 0 && reps > 0) {
+          var e1rm = reps === 1 ? wt : wt * (1 + reps / 30);
+          if (e1rm > bucket.est1RM) bucket.est1RM = round1(e1rm);
+        }
+      }
+    }
+
+    var dates = Object.keys(byDate).sort();
+    var points = dates.slice(-maxPts).map(function (d) { return byDate[d]; });
+    var prWeightKg = null;
+    var prEst1RM = null;
+    var prVolumeKg = null;
+    for (var p = 0; p < points.length; p++) {
+      if (prWeightKg === null || points[p].maxWeightKg > prWeightKg) prWeightKg = points[p].maxWeightKg;
+      if (prEst1RM === null || points[p].est1RM > prEst1RM) prEst1RM = points[p].est1RM;
+      if (prVolumeKg === null || points[p].volumeKg > prVolumeKg) prVolumeKg = points[p].volumeKg;
+    }
+
+    return {
+      exerciseName: exerciseName,
+      points: points,
+      prWeightKg: prWeightKg,
+      prEst1RM: prEst1RM,
+      prVolumeKg: prVolumeKg
+    };
+  }
+
+  /**
+   * Evaluate whether the user should be reminded to export a local JSON backup.
+   */
+  function getBackupReminderStatus(state, todayStr, thresholdDays) {
+    var threshold = thresholdDays || 7;
+    var hasData = Boolean(
+      state && (
+        (state.dietLogs && state.dietLogs.length > 0) ||
+        (state.workoutLogs && state.workoutLogs.length > 0) ||
+        (state.bodyLogs && state.bodyLogs.length > 0) ||
+        (state.sleepLogs && state.sleepLogs.length > 0)
+      )
+    );
+    var lastDate = null;
+    var raw = state && state.lastBackupAt;
+    if (typeof raw === 'string' && raw) {
+      if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+        lastDate = raw;
+      } else {
+        var parsed = new Date(raw);
+        if (!isNaN(parsed.getTime())) {
+          lastDate = formatDateStr(parsed);
+        }
+      }
+    }
+    if (!hasData) {
+      return { shouldRemind: false, daysSince: null, lastBackupDate: lastDate, hasData: false };
+    }
+    if (!lastDate) {
+      return { shouldRemind: true, daysSince: null, lastBackupDate: null, hasData: true };
+    }
+    var daysSince = Math.max(0, diffDays(lastDate, todayStr));
+    return {
+      shouldRemind: daysSince >= threshold,
+      daysSince: daysSince,
+      lastBackupDate: lastDate,
+      hasData: true
+    };
+  }
+
   return {
     GOAL_DEFAULTS: GOAL_DEFAULTS,
     ACTIVITY_LEVELS: ACTIVITY_LEVELS,
@@ -1174,6 +1445,7 @@
     calculateSleepDurationMin: calculateSleepDurationMin,
     calculateSleepRegularity: calculateSleepRegularity,
     getCycleRange: getCycleRange,
+    buildStateIndex: buildStateIndex,
     summarizeDay: summarizeDay,
     summarizeCycle: summarizeCycle,
     validateBackupPayload: validateBackupPayload,
@@ -1185,6 +1457,10 @@
     getLastStrengthWorkout: getLastStrengthWorkout,
     resolveSleepDates: resolveSleepDates,
     estimateBodyFatRange: estimateBodyFatRange,
-    getWeeklyCircumferenceStatus: getWeeklyCircumferenceStatus
+    getWeeklyCircumferenceStatus: getWeeklyCircumferenceStatus,
+    getWeightTrendPoints: getWeightTrendPoints,
+    getLoggedStrengthExerciseNames: getLoggedStrengthExerciseNames,
+    getExerciseProgressSeries: getExerciseProgressSeries,
+    getBackupReminderStatus: getBackupReminderStatus
   };
 });

@@ -4,7 +4,8 @@
 
 | 版本号 (`CACHE_NAME`) | 日期 | Commit | 主要变更说明 |
 | :--- | :--- | :--- | :--- |
-| `fitpulse-v1-shell-19` | 2026-12-07 | — | 修复 iOS 独立 PWA 底部导航栏被裁切问题：移除 `html, body` 上导致 `black-translucent` 物理全屏高度被 `innerHeight` 截断的 `position: fixed; inset: 0; overflow: hidden`，恢复 `min-height: var(--app-height, 100dvh)` 布局流；改用非滚动区域 `touchmove` 拦截防整页橡皮筋回弹，并为 `.main-content` 补齐底部安全区留白 |
+| `fitpulse-v1-shell-20` | 2026-12-09 | — | 全面体验与工程优化：Toast 升级 Top-Layer `popover="manual"` 彻底解决弹窗遮挡并支持删除「撤销」；替换原生 `window.confirm` 为内置底部确认弹窗；PWA 启动页配色同步浅色主题并新增 `.assetsignore` 过滤非运行部署文件；训练页新增「分化模板」、一键「同上周」与防后台休眠「组间休息倒计时」；周期页新增 7/30/90 天体重趋势、动作渐进超负荷/1RM 曲线、可点击跳转图表、7 天本地备份提醒与版本号/手动检查更新；周历条支持左右滑动切周；清理遗留无用 CSS、拆分 `charts.js`/`timer.js` 并加入按日索引缓存 |
+| `fitpulse-v1-shell-19` | 2026-12-07 | `af9e87f` | 修复 iOS 独立 PWA 底部导航栏被裁切问题：移除 `html, body` 上导致 `black-translucent` 物理全屏高度被 `innerHeight` 截断的 `position: fixed; inset: 0; overflow: hidden`，恢复 `min-height: var(--app-height, 100dvh)` 布局流；改用非滚动区域 `touchmove` 拦截防整页橡皮筋回弹，并为 `.main-content` 补齐底部安全区留白 |
 | `fitpulse-v1-shell-18` | 2026-12-07 | `65b3c42` | 全面消除移动端网页感与拖动放大问题：锁定视口防双指/双击缩放（含 iOS `gesture*` 与多指触控拦截）、全局禁用长按文本选中放大镜与系统菜单（保留输入框可选）、固定外壳防整页橡皮筋回弹、隐藏网页滚动条、底部弹窗标题栏同步支持下滑关闭、Tab 切换平滑微动效及日期选择器 16px 防自动放大 |
 | `fitpulse-v1-shell-17` | 2026-12-06 | `96b8189` | 采用 Style A（Apple Health 极简 Bento）重设计：7 天周历条、核心热量圆环 + 三大营养素整合卡片、Bento 微型趋势图、悬浮毛玻璃底栏 + 快捷记录 FAB、默认浅色主题 |
 | `fitpulse-v1-shell-16` | 2026-12-04 | `54e9d34` | 原生应用感 UI 优化：精简标签、胶囊选择器、横向套餐卡片、点击整行编辑与弹窗内删除、数量步进器、SVG 图标、弹窗拖拽条与下滑关闭 |

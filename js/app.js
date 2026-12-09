@@ -10,6 +10,11 @@
   var Cat = window.FitCatalog;
   var DB = window.FitDB;
   var Mock = window.FitMockData;
+  var Charts = window.FitCharts;
+  var Timer = window.FitTimer;
+
+  var APP_VERSION = 'v20';
+  var APP_CACHE_NAME = 'fitpulse-v1-shell-20';
 
   var MEAL_LABELS = {
     breakfast: '早餐',
@@ -22,6 +27,8 @@
 
   var dbConn = null;
   var appState = null;
+  var appStateIndex = null;
+  var swRegistration = null;
   var persistenceStatus = 'checking'; // 'granted' | 'denied' | 'unsupported'
 
   var ui = {
@@ -29,7 +36,10 @@
     todayDate: Calc.formatDateStr(new Date()),
     activeDate: Calc.formatDateStr(new Date()),
     cycleOffset: 0, // 0 = current cycle, -1, -2, ... unlimited history
-    recordsSubTab: 'body'
+    recordsSubTab: 'body',
+    weightRangeDays: 7, // 7 | 30 | 90
+    progressExercise: null,
+    progressMetric: 'maxWeightKg' // 'maxWeightKg' | 'est1RM' | 'volumeKg'
   };
 
   var mainView = document.getElementById('mainView');
@@ -39,11 +49,21 @@
   var tabDockWrap = document.getElementById('tabDockWrap');
   var mainTabBar = document.getElementById('mainTabBar');
   var fabQuickAdd = document.getElementById('btnFabQuickAdd');
+  var restTimerPill = document.getElementById('restTimerPill');
+  var restTimerPillText = document.getElementById('restTimerPillText');
   var sheet = document.getElementById('appSheet');
   var sheetTitle = document.getElementById('sheetTitle');
   var sheetBody = document.getElementById('sheetBody');
   var toastEl = document.getElementById('toast');
+  var toastMsgEl = document.getElementById('toastMsg');
+  var toastActionBtn = document.getElementById('toastActionBtn');
+  var toastCloseBtn = document.getElementById('toastCloseBtn');
   var toastTimer = null;
+  var toastActionHandler = null;
+  var sheetCleanupFn = null;
+  var supportsPopover = typeof HTMLElement !== 'undefined' &&
+    Object.prototype.hasOwnProperty.call(HTMLElement.prototype, 'popover') &&
+    Boolean(toastEl && typeof toastEl.showPopover === 'function');
 
   function uuid() {
     if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -65,13 +85,89 @@
       .replace(/'/g, '&#39;');
   }
 
-  function showToast(msg) {
-    toastEl.textContent = msg;
-    toastEl.classList.add('show');
+  function hideToast() {
+    clearTimeout(toastTimer);
+    toastTimer = null;
+    toastActionHandler = null;
+    if (supportsPopover) {
+      try {
+        if (toastEl.matches(':popover-open')) toastEl.hidePopover();
+      } catch (_) {}
+    } else if (toastEl) {
+      toastEl.classList.remove('show');
+    }
+  }
+
+  function scheduleToastDismiss(delayMs) {
     clearTimeout(toastTimer);
     toastTimer = setTimeout(function () {
-      toastEl.classList.remove('show');
-    }, 2400);
+      if (toastEl && document.activeElement && toastEl.contains(document.activeElement)) {
+        return;
+      }
+      hideToast();
+    }, delayMs);
+  }
+
+  function showToast(msg, opts) {
+    var options = opts || {};
+    var hasAction = Boolean(options.actionLabel && typeof options.onAction === 'function');
+    var duration = options.duration || (hasAction ? 4600 : 2500);
+
+    if (toastMsgEl) {
+      toastMsgEl.textContent = msg;
+    } else if (toastEl) {
+      toastEl.textContent = msg;
+    }
+
+    toastActionHandler = hasAction ? options.onAction : null;
+    if (toastActionBtn) {
+      if (hasAction) {
+        toastActionBtn.textContent = options.actionLabel;
+        toastActionBtn.hidden = false;
+      } else {
+        toastActionBtn.hidden = true;
+      }
+    }
+
+    if (supportsPopover) {
+      try {
+        // Re-promote to top of the Top Layer so toast always renders above open <dialog> modals
+        if (toastEl.matches(':popover-open')) toastEl.hidePopover();
+        toastEl.showPopover();
+      } catch (_) {
+        toastEl.classList.add('show');
+      }
+    } else if (toastEl) {
+      toastEl.classList.add('show');
+    }
+
+    if (typeof document.ariaNotify === 'function') {
+      try {
+        document.ariaNotify(hasAction ? (msg + '，可执行操作') : msg);
+      } catch (_) {}
+    }
+
+    scheduleToastDismiss(duration);
+  }
+
+  if (toastActionBtn) {
+    toastActionBtn.addEventListener('click', function () {
+      var fn = toastActionHandler;
+      hideToast();
+      if (typeof fn === 'function') fn();
+    });
+  }
+  if (toastCloseBtn) {
+    toastCloseBtn.addEventListener('click', hideToast);
+  }
+  if (toastEl) {
+    toastEl.addEventListener('focusout', function () {
+      setTimeout(function () {
+        if (!toastEl.contains(document.activeElement)) {
+          scheduleToastDismiss(1600);
+        }
+      }, 0);
+    });
   }
 
   var ICONS = {
@@ -114,6 +210,10 @@
   }
 
   function openSheet(title, htmlContent, onBind) {
+    if (typeof sheetCleanupFn === 'function') {
+      try { sheetCleanupFn(); } catch (_) {}
+      sheetCleanupFn = null;
+    }
     sheet.classList.remove('closing');
     sheetTitle.textContent = title;
     sheetBody.innerHTML = htmlContent;
@@ -123,13 +223,71 @@
       sheet.setAttribute('open', '');
     }
     bindPillGroups(sheetBody);
-    if (typeof onBind === 'function') onBind(sheetBody);
+    if (typeof onBind === 'function') {
+      var maybeCleanup = onBind(sheetBody);
+      if (typeof maybeCleanup === 'function') sheetCleanupFn = maybeCleanup;
+    }
+  }
+
+  function openConfirmSheet(opts) {
+    var title = opts.title || '请确认';
+    var message = opts.message || '';
+    var confirmLabel = opts.confirmLabel || '确认';
+    var cancelLabel = opts.cancelLabel || '取消';
+    var btnClass = opts.danger ? 'btn btn-danger' : 'btn btn-primary';
+    var html = '' +
+      '<div class="alert-box ' + (opts.danger ? 'alert-rose' : 'alert-amber') + '">' + escapeHtml(message) + '</div>' +
+      '<div class="row-gap">' +
+        '<button type="button" class="btn btn-secondary" style="flex:1" id="btnConfirmCancel" autofocus>' + escapeHtml(cancelLabel) + '</button>' +
+        '<button type="button" class="' + btnClass + '" style="flex:1" id="btnConfirmOk">' + escapeHtml(confirmLabel) + '</button>' +
+      '</div>';
+
+    openSheet(title, html, function (root) {
+      var cancelBtn = root.querySelector('#btnConfirmCancel');
+      var okBtn = root.querySelector('#btnConfirmOk');
+      if (cancelBtn) {
+        cancelBtn.addEventListener('click', closeSheet);
+      }
+      if (okBtn) {
+        okBtn.addEventListener('click', function () {
+          closeSheet();
+          if (typeof opts.onConfirm === 'function') {
+            setTimeout(opts.onConfirm, 170);
+          }
+        });
+      }
+    });
+  }
+
+  function deleteRecordWithUndo(storeName, record, deletedMsg, shouldCloseSheet) {
+    if (!record || !record.id) return Promise.resolve();
+    var snapshot = JSON.parse(JSON.stringify(record));
+    return DB.deleteRecord(dbConn, storeName, record.id)
+      .then(function () {
+        if (shouldCloseSheet) closeSheet();
+        return reloadFromDB();
+      })
+      .then(function () {
+        showToast(deletedMsg, {
+          actionLabel: '撤销',
+          duration: 4600,
+          onAction: function () {
+            DB.putRecord(dbConn, storeName, snapshot)
+              .then(reloadFromDB)
+              .then(function () { showToast('已撤销删除'); });
+          }
+        });
+      });
   }
 
   var pendingSwReload = false;
   var sheetCloseTimer = null;
 
   function closeSheet() {
+    if (typeof sheetCleanupFn === 'function') {
+      try { sheetCleanupFn(); } catch (_) {}
+      sheetCleanupFn = null;
+    }
     if (!sheet.open && !sheet.hasAttribute('open')) return;
     sheet.classList.add('closing');
     clearTimeout(sheetCloseTimer);
@@ -175,6 +333,7 @@
   function reloadFromDB() {
     return DB.loadAllState(dbConn).then(function (loaded) {
       appState = loaded;
+      appStateIndex = Calc.buildStateIndex(appState);
       render();
     });
   }
@@ -200,6 +359,7 @@
 
     window.addEventListener('load', function () {
       navigator.serviceWorker.register('./sw.js').then(function (reg) {
+        swRegistration = reg;
         document.addEventListener('visibilitychange', function () {
           if (document.visibilityState === 'visible') {
             reg.update().catch(function () {});
@@ -208,6 +368,29 @@
       }).catch(function () {
         // Ignore registration error in restricted preview contexts
       });
+    });
+  }
+
+  function checkForAppUpdate() {
+    if (!('serviceWorker' in navigator)) {
+      return showToast('当前环境不支持离线自动更新（' + APP_VERSION + '）');
+    }
+    var regPromise = swRegistration ? Promise.resolve(swRegistration) : navigator.serviceWorker.getRegistration();
+    regPromise.then(function (reg) {
+      if (!reg) {
+        showToast('当前版本 ' + APP_VERSION + '（离线缓存未启用）');
+        return;
+      }
+      swRegistration = reg;
+      return reg.update().then(function () {
+        if (reg.installing || reg.waiting) {
+          showToast('发现新版本，正在后台更新…');
+        } else {
+          showToast('当前已是最新版本（' + APP_VERSION + '）');
+        }
+      });
+    }).catch(function () {
+      showToast('检查更新失败，请确认网络连接');
     });
   }
 
@@ -348,11 +531,7 @@
     }
     weekStrip.style.display = 'grid';
     var range = Calc.getCycleRange(ui.activeDate, 'natural_week', ui.activeDate);
-    var loggedDates = {};
-    (appState.dietLogs || []).forEach(function (x) { loggedDates[x.date] = true; });
-    (appState.workoutLogs || []).forEach(function (x) { loggedDates[x.date] = true; });
-    (appState.bodyLogs || []).forEach(function (x) { loggedDates[x.date] = true; });
-    (appState.sleepLogs || []).forEach(function (x) { loggedDates[x.date] = true; });
+    var loggedDates = (appStateIndex && appStateIndex.loggedDates) || Calc.buildStateIndex(appState).loggedDates;
 
     var html = '';
     for (var i = 0; i < 7; i++) {
@@ -369,12 +548,6 @@
       '</button>';
     }
     weekStrip.innerHTML = html;
-    weekStrip.querySelectorAll('[data-week-date]').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        ui.activeDate = btn.dataset.weekDate;
-        render();
-      });
-    });
   }
 
   function openQuickAddSheet() {
@@ -422,80 +595,71 @@
   }
 
   function renderWorkoutMiniBarsSvg() {
-    var range = Calc.getCycleRange(ui.activeDate, 'natural_week', ui.activeDate);
-    var vals = [];
-    for (var i = 0; i < 7; i++) {
-      var dStr = Calc.addDays(range.startDate, i);
-      var daySum = Calc.summarizeDay(dStr, appState);
-      vals.push({ date: dStr, kcal: daySum.netExerciseKcal });
-    }
-    var maxV = Math.max(200, Math.max.apply(null, vals.map(function (v) { return v.kcal; })));
-    var bars = vals.map(function (v, idx) {
-      var x = 4 + idx * 18;
-      var h = v.kcal > 0 ? Math.max(7, Math.round((v.kcal / maxV) * 30)) : 5;
-      var y = 34 - h;
-      var isAct = v.date === ui.activeDate;
-      var fill = v.kcal > 0 ? 'var(--accent-teal)' : 'var(--track-bg)';
-      var op = isAct ? '1' : (v.kcal > 0 ? '0.58' : '0.9');
-      return '<rect x="' + x + '" y="' + y + '" width="10" height="' + h + '" rx="5" fill="' + fill + '" fill-opacity="' + op + '" />';
-    }).join('');
-    return '<svg class="mini-bars-svg" viewBox="0 0 130 36" aria-hidden="true">' + bars + '</svg>';
+    return Charts.renderWorkoutMiniBarsSvg(ui.activeDate, appState, appStateIndex);
   }
 
   function renderWeightSparklineSvg() {
-    var sorted = (appState.bodyLogs || [])
-      .filter(function (b) { return typeof b.weightKg === 'number' && b.weightKg >= 25 && b.weightKg <= 250 && b.date <= ui.activeDate; })
-      .sort(function (a, b) { return a.date < b.date ? -1 : 1; })
-      .slice(-8);
+    return Charts.renderWeightSparklineSvg(ui.activeDate, appState.bodyLogs);
+  }
 
-    if (sorted.length < 2) {
-      return '<svg class="sparkline-svg" viewBox="0 0 320 58" aria-hidden="true">' +
-        '<line x1="8" y1="36" x2="312" y2="36" stroke="var(--accent-teal)" stroke-width="2.2" stroke-dasharray="5 4" opacity="0.45" />' +
-        '<circle cx="160" cy="36" r="4" fill="var(--accent-teal)" />' +
-      '</svg>';
-    }
+  function openRestTimerSheet() {
+    if (!Timer) return;
+    var st = Timer.getState();
+    var html = '' +
+      '<div class="rest-timer-stage">' +
+        '<div class="rest-timer-big num" id="rtBigDisplay">' + st.formatted + '</div>' +
+        '<div class="card-subtitle" id="rtStatusText">' + (st.running ? '计时中 · 切后台也会精准走时' : '点击下方预设一键开始组间休息') + '</div>' +
+      '</div>' +
+      '<div class="chip-row" style="justify-content:center" id="rtPresets">' +
+        '<button type="button" class="chip" data-rt-preset="60">60 秒</button>' +
+        '<button type="button" class="chip" data-rt-preset="90">90 秒</button>' +
+        '<button type="button" class="chip" data-rt-preset="120">120 秒</button>' +
+        '<button type="button" class="chip" data-rt-preset="180">180 秒</button>' +
+      '</div>' +
+      '<div class="row-gap">' +
+        '<button type="button" class="btn btn-secondary" style="flex:1" id="btnRtMinus">-15s</button>' +
+        '<button type="button" class="btn btn-primary" style="flex:1.6" id="btnRtToggle">' + (st.running ? '暂停' : '开始计时') + '</button>' +
+        '<button type="button" class="btn btn-secondary" style="flex:1" id="btnRtPlus">+15s</button>' +
+      '</div>' +
+      '<button type="button" class="btn btn-secondary btn-block" id="btnRtStop">重置 / 关闭计时</button>';
 
-    var minW = Math.min.apply(null, sorted.map(function (p) { return p.weightKg; })) - 0.4;
-    var maxW = Math.max.apply(null, sorted.map(function (p) { return p.weightKg; })) + 0.4;
-    var span = Math.max(0.8, maxW - minW);
-    var w = 320;
-    var h = 58;
-    var padX = 8;
-    var topY = 8;
-    var botY = 50;
+    openSheet('组间休息倒计时', html, function (root) {
+      var disp = root.querySelector('#rtBigDisplay');
+      var stat = root.querySelector('#rtStatusText');
+      var toggleBtn = root.querySelector('#btnRtToggle');
 
-    var pts = sorted.map(function (p, i) {
-      var x = padX + (i / (sorted.length - 1)) * (w - padX * 2);
-      var y = botY - ((p.weightKg - minW) / span) * (botY - topY);
-      return { x: x, y: y };
+      function sync(s) {
+        if (disp) disp.textContent = s.formatted;
+        if (stat) stat.textContent = s.running ? '计时中 · 切后台也会精准走时' : '已暂停或待开始';
+        if (toggleBtn) toggleBtn.textContent = s.running ? '暂停' : '开始计时';
+      }
+
+      var unsub = Timer.subscribe(sync);
+      root.querySelectorAll('[data-rt-preset]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          Timer.start(Number(btn.dataset.rtPreset));
+        });
+      });
+      root.querySelector('#btnRtMinus').addEventListener('click', function () { Timer.adjust(-15); });
+      root.querySelector('#btnRtPlus').addEventListener('click', function () { Timer.adjust(15); });
+      toggleBtn.addEventListener('click', function () {
+        var cur = Timer.getState();
+        if (cur.running) Timer.pause();
+        else Timer.resume();
+      });
+      root.querySelector('#btnRtStop').addEventListener('click', function () {
+        Timer.stop();
+        closeSheet();
+      });
+      return unsub;
     });
-
-    var lineD = 'M ' + pts[0].x.toFixed(1) + ' ' + pts[0].y.toFixed(1);
-    for (var j = 1; j < pts.length; j++) {
-      var prev = pts[j - 1];
-      var cur = pts[j];
-      var cx = ((prev.x + cur.x) / 2).toFixed(1);
-      lineD += ' C ' + cx + ' ' + prev.y.toFixed(1) + ', ' + cx + ' ' + cur.y.toFixed(1) + ', ' + cur.x.toFixed(1) + ' ' + cur.y.toFixed(1);
-    }
-    var areaD = lineD + ' L ' + pts[pts.length - 1].x.toFixed(1) + ' ' + h + ' L ' + pts[0].x.toFixed(1) + ' ' + h + ' Z';
-    var last = pts[pts.length - 1];
-
-    return '<svg class="sparkline-svg" viewBox="0 0 ' + w + ' ' + h + '" aria-hidden="true">' +
-      '<defs><linearGradient id="wtAreaGrad" x1="0" y1="0" x2="0" y2="1">' +
-        '<stop offset="0%" stop-color="var(--accent-teal)" stop-opacity="0.24" />' +
-        '<stop offset="100%" stop-color="var(--accent-teal)" stop-opacity="0" />' +
-      '</linearGradient></defs>' +
-      '<path d="' + areaD + '" fill="url(#wtAreaGrad)" />' +
-      '<path d="' + lineD + '" fill="none" stroke="var(--accent-teal)" stroke-width="2.4" stroke-linecap="round" />' +
-      '<circle cx="' + last.x.toFixed(1) + '" cy="' + last.y.toFixed(1) + '" r="4" fill="var(--accent-teal)" stroke="var(--bg-card)" stroke-width="2" />' +
-    '</svg>';
   }
 
   // =========================================================================
   // TAB 1: TODAY (Style A — Apple Health Minimalist Bento)
   // =========================================================================
   function renderTodayTab() {
-    var summary = Calc.summarizeDay(ui.activeDate, appState);
+    var summary = Calc.summarizeDay(ui.activeDate, appState, appStateIndex);
     var t = summary.targets;
     var goalInfo = Calc.GOAL_DEFAULTS[summary.profile.goalMode] || Calc.GOAL_DEFAULTS.maintain;
 
@@ -614,8 +778,8 @@
   // TAB 2: DIET (Expanded Catalog + Category Filter + Search)
   // =========================================================================
   function renderDietTab() {
-    var summary = Calc.summarizeDay(ui.activeDate, appState);
-    var dayMeals = appState.dietLogs.filter(function (x) { return x.date === ui.activeDate; });
+    var summary = Calc.summarizeDay(ui.activeDate, appState, appStateIndex);
+    var dayMeals = (appStateIndex && appStateIndex.dietByDate[ui.activeDate]) || appState.dietLogs.filter(function (x) { return x.date === ui.activeDate; });
     var mealTypes = ['breakfast', 'lunch', 'dinner', 'snack'];
     var allFoods = getAllFoods();
 
@@ -1135,9 +1299,7 @@
 
       gramsEl.addEventListener('input', updatePrev);
       root.querySelector('#btnDelDietInSheet').addEventListener('click', function () {
-        DB.deleteRecord(dbConn, 'dietLogs', item.id)
-          .then(function () { closeSheet(); return reloadFromDB(); })
-          .then(function () { showToast('已删除饮食记录'); });
+        deleteRecordWithUndo('dietLogs', item, '已删除饮食记录', true);
       });
       root.querySelector('#btnSaveDietEdit').addEventListener('click', function () {
         var s = calcScaled();
@@ -1238,8 +1400,23 @@
   // TAB 3: WORKOUT (Searchable Strength + Custom Exercise + ACSM Cardio Pace/Incline)
   // =========================================================================
   function renderWorkoutTab() {
-    var summary = Calc.summarizeDay(ui.activeDate, appState);
-    var list = appState.workoutLogs.filter(function (x) { return x.date === ui.activeDate; });
+    var summary = Calc.summarizeDay(ui.activeDate, appState, appStateIndex);
+    var list = (appStateIndex && appStateIndex.workoutByDate[ui.activeDate]) || appState.workoutLogs.filter(function (x) { return x.date === ui.activeDate; });
+    var templates = appState.workoutTemplates || [];
+
+    var tplCardsHtml = templates.length === 0
+      ? '<div class="empty-state" style="padding:10px 0">记完一次训练后点「存模板」，下次练同肌群即可一键带入并沿用历史重量</div>'
+      : '<div class="combo-strip">' + templates.map(function (tpl) {
+          var names = (tpl.items || []).slice(0, 3).map(function (it) { return it.name; }).join(' · ');
+          var sub = (tpl.items || []).length > 3 ? names + ' 等' + tpl.items.length + '项' : names;
+          return '<button type="button" class="combo-card" data-apply-workout-tpl="' + escapeHtml(tpl.id) + '">' +
+            '<div>' +
+              '<div class="combo-card-title">' + escapeHtml(tpl.name) + '</div>' +
+              '<div class="combo-card-sub">' + escapeHtml(sub) + '</div>' +
+            '</div>' +
+            '<div class="combo-card-foot num"><span>分化模板</span><span>' + (tpl.items || []).length + ' 项</span></div>' +
+          '</button>';
+        }).join('') + '</div>';
 
     var rowsHtml = list.length === 0
       ? '<div class="empty-state">暂无训练记录，点击右上角添加力量或有氧</div>'
@@ -1292,12 +1469,156 @@
         '</div>' +
       '</section>' +
       '<section class="card">' +
+        '<div class="row-between" style="margin-bottom:8px">' +
+          '<span class="card-subtitle">快捷分化模板（点击一键带入）</span>' +
+          '<div class="row-gap">' +
+            '<button type="button" class="btn btn-secondary btn-sm" id="btnOpenRestTimer">休息计时</button>' +
+            (templates.length > 0 ? '<button type="button" class="btn btn-secondary btn-sm" id="btnManageWorkoutTpls">管理</button>' : '') +
+          '</div>' +
+        '</div>' +
+        tplCardsHtml +
+      '</section>' +
+      '<section class="card">' +
         '<div class="card-header">' +
           '<h2 class="card-title">当日训练</h2>' +
-          '<button type="button" class="btn btn-primary btn-sm" id="btnOpenWorkoutSheet">+ 记训练</button>' +
+          '<div class="row-gap">' +
+            (list.length > 0 ? '<button type="button" class="btn btn-secondary btn-sm" id="btnSaveWorkoutTpl">存模板</button>' : '') +
+            '<button type="button" class="btn btn-secondary btn-sm" id="btnCopyLastWeekWorkout">同上周</button>' +
+            '<button type="button" class="btn btn-primary btn-sm" id="btnOpenWorkoutSheet">+ 记训练</button>' +
+          '</div>' +
         '</div>' +
         rowsHtml +
       '</section>';
+  }
+
+  function openSaveWorkoutTemplateSheet() {
+    var list = (appStateIndex && appStateIndex.workoutByDate[ui.activeDate]) || appState.workoutLogs.filter(function (x) { return x.date === ui.activeDate; });
+    if (list.length === 0) return showToast('当日暂无训练可存为模板');
+
+    var groups = [];
+    list.forEach(function (w) {
+      if (w.type === 'strength' && w.muscleGroup && groups.indexOf(w.muscleGroup) === -1) groups.push(w.muscleGroup);
+    });
+    var defaultName = groups.length > 0 ? (groups.slice(0, 2).join('+') + '分化训练') : '常用训练模板';
+
+    var html = '' +
+      '<div class="form-field"><label>模板名称</label><input class="input" id="wtTplNameInput" placeholder="如：背日 / 推日 / 腿日" value="' + escapeHtml(defaultName) + '" /></div>' +
+      '<div class="card-subtitle">包含 ' + list.length + ' 项训练（下次套用将自动带入各动作最新重量组数）：</div>' +
+      '<div class="item-list">' +
+        list.map(function (w) {
+          var meta = w.type === 'strength' ? ((w.sets || []).length + ' 组') : ((w.durationMin || 30) + ' 分钟');
+          return '<div class="item-row"><span class="item-title">' + escapeHtml(w.name) + '</span><span class="num card-subtitle">' + escapeHtml(meta) + '</span></div>';
+        }).join('') +
+      '</div>' +
+      '<button type="button" class="btn btn-primary btn-block" id="btnConfirmSaveWtTpl">保存到分化模板</button>';
+
+    openSheet('存为训练分化模板', html, function (root) {
+      root.querySelector('#btnConfirmSaveWtTpl').addEventListener('click', function () {
+        var name = root.querySelector('#wtTplNameInput').value.trim();
+        if (!name) return showToast('请输入模板名称');
+        var ts = nowIso();
+        var tpl = {
+          id: uuid(),
+          name: name,
+          items: list.map(function (w) {
+            if (w.type === 'strength') {
+              return {
+                type: 'strength',
+                name: w.name,
+                muscleGroup: w.muscleGroup || '力量',
+                isUnilateral: Boolean(w.isUnilateral),
+                durationMin: w.durationMin || 0,
+                sets: (w.sets || []).map(function (s) { return { weightKg: s.weightKg, reps: s.reps }; })
+              };
+            }
+            return {
+              type: 'cardio',
+              name: w.name,
+              activityId: w.activityId,
+              intensity: w.intensity,
+              met: w.met,
+              speedKmh: w.speedKmh,
+              inclinePct: w.inclinePct,
+              acsmMode: w.acsmMode,
+              durationMin: w.durationMin || 30
+            };
+          }),
+          createdAt: ts,
+          updatedAt: ts
+        };
+        DB.putRecord(dbConn, 'workoutTemplates', tpl)
+          .then(function () { closeSheet(); return reloadFromDB(); })
+          .then(function () { showToast('已保存分化模板：' + name); });
+      });
+    });
+  }
+
+  function openManageWorkoutTemplatesSheet() {
+    var list = appState.workoutTemplates || [];
+    var html = list.length === 0
+      ? '<div class="empty-state">暂无保存的训练分化模板</div>'
+      : '<div class="item-list">' + list.map(function (tpl) {
+          return '<div class="item-row">' +
+            '<div class="item-main"><div class="item-title">' + escapeHtml(tpl.name) + '</div>' +
+            '<div class="item-meta">共 ' + (tpl.items || []).length + ' 项动作</div></div>' +
+            '<button type="button" class="icon-del" data-del-wt-tpl="' + escapeHtml(tpl.id) + '" title="删除">✕</button>' +
+          '</div>';
+        }).join('') + '</div>';
+
+    openSheet('管理训练分化模板', html, function (root) {
+      root.querySelectorAll('[data-del-wt-tpl]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          DB.deleteRecord(dbConn, 'workoutTemplates', btn.dataset.delWtTpl)
+            .then(reloadFromDB)
+            .then(function () { openManageWorkoutTemplatesSheet(); showToast('已删除训练模板'); });
+        });
+      });
+    });
+  }
+
+  function applyWorkoutTemplate(tpl) {
+    if (!tpl || !Array.isArray(tpl.items) || tpl.items.length === 0) return;
+    var ts = nowIso();
+    var recs = tpl.items.map(function (item) {
+      if (item.type === 'strength') {
+        var latest = Calc.getLastStrengthWorkout(item.name, appState.workoutLogs);
+        var useSets = (latest && latest.sets && latest.sets.length > 0)
+          ? latest.sets
+          : (Array.isArray(item.sets) && item.sets.length > 0 ? item.sets : [{ weightKg: 40, reps: 10 }]);
+        return {
+          id: uuid(),
+          date: ui.activeDate,
+          type: 'strength',
+          name: item.name,
+          muscleGroup: item.muscleGroup || '力量',
+          isUnilateral: latest ? latest.isUnilateral : Boolean(item.isUnilateral),
+          durationMin: item.durationMin || 0,
+          sets: useSets.map(function (s) { return { weightKg: s.weightKg, reps: s.reps }; }),
+          createdAt: ts,
+          updatedAt: ts
+        };
+      }
+      var cardioRec = {
+        id: uuid(),
+        date: ui.activeDate,
+        type: 'cardio',
+        name: item.name,
+        durationMin: item.durationMin || 30,
+        createdAt: ts,
+        updatedAt: ts
+      };
+      if (item.activityId) cardioRec.activityId = item.activityId;
+      if (item.intensity) cardioRec.intensity = item.intensity;
+      if (typeof item.met === 'number') cardioRec.met = item.met;
+      if (typeof item.speedKmh === 'number') cardioRec.speedKmh = item.speedKmh;
+      if (typeof item.inclinePct === 'number') cardioRec.inclinePct = item.inclinePct;
+      if (item.acsmMode) cardioRec.acsmMode = item.acsmMode;
+      return cardioRec;
+    });
+
+    DB.putRecords(dbConn, 'workoutLogs', recs)
+      .then(reloadFromDB)
+      .then(function () { showToast('已一键套用「' + tpl.name + '」（' + recs.length + ' 项）'); });
   }
 
   function openAddWorkoutSheet(editingWorkout) {
@@ -1362,6 +1683,16 @@
         '</div>' +
         '<div class="row-between"><label style="font-size:12px;color:var(--text-secondary)">组数明细（kg × 次）</label><button type="button" class="btn btn-secondary btn-sm" id="btnAddSet">+ 加一组</button></div>' +
         '<div id="wsSetsContainer" style="display:flex;flex-direction:column;gap:6px"></div>' +
+        '<div class="rest-inline-bar" id="wsRestBar">' +
+          '<span class="rest-inline-label">组间休息</span>' +
+          '<span class="rest-inline-time num" id="wsRestTime">' + (Timer ? Timer.getState().formatted : '01:30') + '</span>' +
+          '<div class="row-gap">' +
+            '<button type="button" class="btn btn-secondary btn-sm" data-ws-rest="60">60s</button>' +
+            '<button type="button" class="btn btn-secondary btn-sm" data-ws-rest="90">90s</button>' +
+            '<button type="button" class="btn btn-secondary btn-sm" data-ws-rest="120">120s</button>' +
+            '<button type="button" class="btn btn-secondary btn-sm" id="btnWsRestToggle">' + (Timer && Timer.getState().running ? '停' : '开') + '</button>' +
+          '</div>' +
+        '</div>' +
         '<div class="form-field">' +
           '<label>自定义净消耗 (kcal)</label>' +
           '<input class="input num" id="wsManualKcal" type="number" min="0" placeholder="选填，不含基础代谢" />' +
@@ -1786,11 +2117,28 @@
       root.querySelectorAll('[data-del-editing-workout]').forEach(function (delBtn) {
         delBtn.addEventListener('click', function () {
           if (!isEditing) return;
-          DB.deleteRecord(dbConn, 'workoutLogs', editingWorkout.id)
-            .then(function () { closeSheet(); return reloadFromDB(); })
-            .then(function () { showToast('已删除训练记录'); });
+          deleteRecordWithUndo('workoutLogs', editingWorkout, '已删除训练记录', true);
         });
       });
+
+      var unsubRest = null;
+      if (Timer) {
+        var wsRestTime = root.querySelector('#wsRestTime');
+        var wsRestToggle = root.querySelector('#btnWsRestToggle');
+        unsubRest = Timer.subscribe(function (st) {
+          if (wsRestTime) wsRestTime.textContent = st.formatted;
+          if (wsRestToggle) wsRestToggle.textContent = st.running ? '停' : '开';
+        });
+        root.querySelectorAll('[data-ws-rest]').forEach(function (btn) {
+          btn.addEventListener('click', function () { Timer.start(Number(btn.dataset.wsRest)); });
+        });
+        if (wsRestToggle) {
+          wsRestToggle.addEventListener('click', function () {
+            if (Timer.getState().running) Timer.pause();
+            else Timer.resume();
+          });
+        }
+      }
 
       renderExList('');
       renderSets();
@@ -1803,6 +2151,7 @@
         setPillValue(root, 'wsUni', initPreset.isUnilateral ? 'yes' : 'no');
       }
       updateStrengthPreview();
+      return unsubRest;
       updateCardioModeUI();
       if (isEditing && editingWorkout.type === 'cardio') {
         root.querySelector('#wTypeTabs button[data-wtype="cardio"]').click();
@@ -1997,96 +2346,7 @@
   }
 
   function renderCalorieSvg(dailySummaries, cutoffDate) {
-    var hasAny = dailySummaries.some(function (d) { return (!cutoffDate || d.date <= cutoffDate) && d.intakeKcal > 0; });
-    if (!hasAny) return '<div class="empty-state">本周期暂无饮食热量记录</div>';
-
-    var w = 360;
-    var h = 122;
-    var padX = 24;
-    var topY = 20;
-    var botY = h - 18;
-    var chartH = botY - topY;
-
-    var maxVal = 2200;
-    dailySummaries.forEach(function (d) {
-      if (cutoffDate && d.date > cutoffDate) return;
-      if (d.intakeKcal > maxVal) maxVal = d.intakeKcal;
-      if (d.targets && d.targets.targetKcal > maxVal) maxVal = d.targets.targetKcal;
-    });
-    maxVal = Math.ceil(maxVal * 1.12 / 100) * 100;
-
-    var avgTarget = Math.round(dailySummaries.reduce(function (a, d) {
-      return a + (d.targets ? d.targets.targetKcal : 0);
-    }, 0) / dailySummaries.length);
-    var targetY = (botY - (avgTarget / maxVal) * chartH).toFixed(1);
-
-    var slotW = (w - padX * 2) / 7;
-    var barW = 22;
-
-    var bars = dailySummaries.map(function (d, idx) {
-      var cx = padX + slotW * idx + slotW / 2;
-      var dayLbl = '<text x="' + cx.toFixed(1) + '" y="' + (h - 3) + '" fill="var(--text-muted)" font-size="9" text-anchor="middle">' + d.date.slice(8) + '日</text>';
-      if ((cutoffDate && d.date > cutoffDate) || d.intakeKcal <= 0) {
-        return '<rect x="' + (cx - barW / 2).toFixed(1) + '" y="' + (botY - 3) + '" width="' + barW + '" height="3" rx="1.5" fill="rgba(148,163,184,0.16)" />' + dayLbl;
-      }
-      var bh = Math.max(4, (d.intakeKcal / maxVal) * chartH);
-      var by = botY - bh;
-      var overTarget = d.targets && d.intakeKcal > d.targets.targetKcal * 1.08;
-      var fill = !d.isDietComplete
-        ? 'var(--accent-amber)'
-        : overTarget
-          ? 'var(--accent-rose)'
-          : 'var(--accent-teal)';
-      var opacity = d.isDietComplete ? '0.92' : '0.55';
-      return '<rect x="' + (cx - barW / 2).toFixed(1) + '" y="' + by.toFixed(1) + '" width="' + barW + '" height="' + bh.toFixed(1) + '" rx="4" fill="' + fill + '" fill-opacity="' + opacity + '" />' +
-        '<text x="' + cx.toFixed(1) + '" y="' + Math.max(11, by - 4).toFixed(1) + '" fill="var(--text-secondary)" font-size="8.5" text-anchor="middle">' + d.intakeKcal + '</text>' +
-        dayLbl;
-    }).join('');
-
-    return '<svg class="chart-svg" viewBox="0 0 ' + w + ' ' + h + '" role="img" aria-label="7天热量摄入柱状图">' +
-      '<line x1="' + padX + '" y1="' + targetY + '" x2="' + (w - padX) + '" y2="' + targetY + '" stroke="var(--text-muted)" stroke-width="1" stroke-dasharray="4 3" opacity="0.65" />' +
-      '<text x="' + (w - padX) + '" y="' + Math.max(10, Number(targetY) - 4) + '" fill="var(--text-muted)" font-size="8.5" text-anchor="end">目标 ≈ ' + avgTarget + '</text>' +
-      bars +
-    '</svg>';
-  }
-
-  function renderWeightSvg(dailySummaries, cutoffDate) {
-    var pts = [];
-    dailySummaries.forEach(function (d, i) {
-      if (cutoffDate && d.date > cutoffDate) return;
-      if (d.bodyLog && typeof d.bodyLog.weightKg === 'number' && d.bodyLog.weightKg >= 25 && d.bodyLog.weightKg <= 250) {
-        pts.push({ idx: i, val: d.bodyLog.weightKg });
-      }
-    });
-    if (pts.length === 0) return '<div class="empty-state">本周期暂无体重数据</div>';
-    var minW = Math.min.apply(null, pts.map(function (p) { return p.val; })) - 0.4;
-    var maxW = Math.max.apply(null, pts.map(function (p) { return p.val; })) + 0.4;
-    var span = Math.max(0.8, maxW - minW);
-
-    var w = 360;
-    var h = 112;
-    var padX = 24;
-    var padY = 18;
-
-    function xPos(idx) { return padX + (idx / 6) * (w - padX * 2); }
-    function yPos(val) { return h - padY - ((val - minW) / span) * (h - padY * 2); }
-
-    var poly = pts.map(function (p) { return xPos(p.idx).toFixed(1) + ',' + yPos(p.val).toFixed(1); }).join(' ');
-    var circles = pts.map(function (p) {
-      var cx = xPos(p.idx).toFixed(1);
-      var cy = yPos(p.val).toFixed(1);
-      return '<circle cx="' + cx + '" cy="' + cy + '" r="4" fill="var(--accent-teal)" stroke="var(--bg-card)" stroke-width="2" />' +
-        '<text x="' + cx + '" y="' + (Number(cy) - 8) + '" fill="var(--text-primary)" font-size="10" font-weight="600" text-anchor="middle">' + p.val + '</text>';
-    }).join('');
-
-    var labels = dailySummaries.map(function (d, idx) {
-      return '<text x="' + xPos(idx).toFixed(1) + '" y="' + (h - 2) + '" fill="var(--text-muted)" font-size="9" text-anchor="middle">' + d.date.slice(8) + '日</text>';
-    }).join('');
-
-    return '<svg class="chart-svg" viewBox="0 0 ' + w + ' ' + h + '" role="img" aria-label="7天体重趋势图">' +
-      '<polyline fill="none" stroke="var(--accent-teal)" stroke-width="2.2" points="' + poly + '" />' +
-      circles + labels +
-    '</svg>';
+    return Charts.renderCalorieSvg(dailySummaries, cutoffDate);
   }
 
   function renderCycleTab() {
@@ -2095,8 +2355,8 @@
     var prevStart = Calc.addDays(curRange.startDate, -7);
     var prevEnd = Calc.addDays(curRange.endDate, -7);
 
-    var cur = Calc.summarizeCycle(curRange.startDate, curRange.endDate, ui.todayDate, appState);
-    var prev = Calc.summarizeCycle(prevStart, prevEnd, ui.todayDate, appState);
+    var cur = Calc.summarizeCycle(curRange.startDate, curRange.endDate, ui.todayDate, appState, appStateIndex);
+    var prev = Calc.summarizeCycle(prevStart, prevEnd, ui.todayDate, appState, appStateIndex);
     var profileRefDate = cur.isInProgress ? ui.todayDate : cur.endDate;
     var curProfile = Calc.getEffectiveProfile(profileRefDate, appState.profileSnapshots);
     var goalInfo = Calc.GOAL_DEFAULTS[curProfile.goalMode] || Calc.GOAL_DEFAULTS.maintain;
@@ -2105,6 +2365,40 @@
       : curProfile.goalMode === 'muscle_gain'
         ? 'higher'
         : 'maintain';
+
+    var backupStatus = Calc.getBackupReminderStatus(appState, ui.todayDate, 7);
+    var backupBannerHtml = backupStatus.shouldRemind
+      ? '<section class="card backup-remind-card">' +
+          '<div class="row-between">' +
+            '<div>' +
+              '<div class="item-title">本地数据备份提醒</div>' +
+              '<div class="card-subtitle">' + (backupStatus.daysSince === null ? '尚未导出过本地备份，建议定期保存以防清理缓存丢失' : '距上次导出已过去 ' + backupStatus.daysSince + ' 天（上次 ' + escapeHtml(backupStatus.lastBackupDate) + '）') + '</div>' +
+            '</div>' +
+            '<button type="button" class="btn btn-primary btn-sm" id="btnBackupRemindExport">立即备份</button>' +
+          '</div>' +
+        '</section>'
+      : '';
+
+    var weightEndDate = cur.isInProgress ? ui.todayDate : cur.endDate;
+    var weightTrendData = Calc.getWeightTrendPoints(appState.bodyLogs, weightEndDate, ui.weightRangeDays);
+    var weightTrendMeta = ui.weightRangeDays === 7
+      ? '点击数据点可跳转该日'
+      : (weightTrendData.deltaKg != null
+          ? '近 ' + ui.weightRangeDays + ' 天 ' + (weightTrendData.deltaKg > 0 ? '+' : '') + weightTrendData.deltaKg + ' kg（' + weightTrendData.points.length + ' 次记录）'
+          : '近 ' + ui.weightRangeDays + ' 天（' + weightTrendData.points.length + ' 次记录）');
+
+    var loggedExList = Calc.getLoggedStrengthExerciseNames(appState.workoutLogs);
+    if (loggedExList.length > 0 && (!ui.progressExercise || !loggedExList.some(function (x) { return x.name === ui.progressExercise; }))) {
+      ui.progressExercise = loggedExList[0].name;
+    }
+    var exSeries = ui.progressExercise
+      ? Calc.getExerciseProgressSeries(ui.progressExercise, appState.workoutLogs, 20)
+      : { exerciseName: '', points: [], prWeightKg: null, prEst1RM: null, prVolumeKg: null };
+    var prLabel = ui.progressMetric === 'est1RM'
+      ? (exSeries.prEst1RM != null ? 'PR 1RM ' + exSeries.prEst1RM + ' kg' : '')
+      : ui.progressMetric === 'volumeKg'
+        ? (exSeries.prVolumeKg != null ? 'PR 容量 ' + exSeries.prVolumeKg + ' kg' : '')
+        : (exSeries.prWeightKg != null ? 'PR 最大 ' + exSeries.prWeightKg + ' kg' : '');
 
     var circRows = [
       { key: 'waistCm', name: '腰围' },
@@ -2130,6 +2424,7 @@
         : '<span class="badge badge-muted">IndexedDB 本地存储</span>';
 
     return '' +
+      backupBannerHtml +
       '<section class="card">' +
         '<div class="row-between" style="margin-bottom:10px">' +
           '<div>' +
@@ -2155,7 +2450,6 @@
               '<input class="input num" id="customCycleStartInput" type="date" style="width:auto;padding:5px 8px" value="' + escapeHtml(appState.cycleSettings.customStartDate || ui.todayDate) + '" />' +
             '</div>'
           : '') +
-        (!cur.isInProgress && ui.cycleOffset < 0 ? '<div class="alert-box alert-teal" style="margin-top:10px">该周期已结束，建议定期在下方导出备份。</div>' : '') +
       '</section>' +
 
       '<section class="mini-grid">' +
@@ -2188,13 +2482,42 @@
       '</section>' +
 
       '<section class="card">' +
-        '<div class="card-header"><h3 class="card-title">热量摄入</h3><span class="card-subtitle">虚线目标 · 半透明未打卡</span></div>' +
+        '<div class="card-header"><h3 class="card-title">热量摄入</h3><span class="card-subtitle">点击柱条跳该日 · 虚线目标</span></div>' +
         renderCalorieSvg(cur.dailySummaries, cur.isInProgress ? ui.todayDate : null) +
       '</section>' +
 
       '<section class="card">' +
-        '<div class="card-header"><h3 class="card-title">体重趋势</h3><span class="card-subtitle">缺测日自动跳过</span></div>' +
-        renderWeightSvg(cur.dailySummaries, cur.isInProgress ? ui.todayDate : null) +
+        '<div class="card-header">' +
+          '<div><h3 class="card-title">体重趋势</h3><div class="card-subtitle num">' + escapeHtml(weightTrendMeta) + '</div></div>' +
+          '<div class="range-pills" id="weightRangeTabs">' +
+            '<button type="button" class="' + (ui.weightRangeDays === 7 ? 'active' : '') + '" data-wrange="7">7天</button>' +
+            '<button type="button" class="' + (ui.weightRangeDays === 30 ? 'active' : '') + '" data-wrange="30">30天</button>' +
+            '<button type="button" class="' + (ui.weightRangeDays === 90 ? 'active' : '') + '" data-wrange="90">90天</button>' +
+          '</div>' +
+        '</div>' +
+        Charts.renderWeightTrendSvg(weightTrendData, cur.dailySummaries, cur.isInProgress ? ui.todayDate : null) +
+      '</section>' +
+
+      '<section class="card">' +
+        '<div class="card-header">' +
+          '<div><h3 class="card-title">动作进步曲线</h3><div class="card-subtitle">追踪渐进超负荷与个人 PR</div></div>' +
+          (prLabel ? '<span class="badge badge-amber num">' + escapeHtml(prLabel) + '</span>' : '') +
+        '</div>' +
+        (loggedExList.length === 0
+          ? '<div class="empty-state">记录力量训练后即可查看各动作的重量与容量进步曲线</div>'
+          : '<div style="display:flex;flex-direction:column;gap:8px;margin-bottom:8px">' +
+              '<select class="input" id="progressExSelect" aria-label="选择力量动作">' +
+                loggedExList.map(function (ex) {
+                  return '<option value="' + escapeHtml(ex.name) + '"' + (ex.name === ui.progressExercise ? ' selected' : '') + '>' + escapeHtml(ex.name) + '（' + ex.count + '次）</option>';
+                }).join('') +
+              '</select>' +
+              '<div class="segmented" id="progressMetricTabs">' +
+                '<button type="button" class="' + (ui.progressMetric === 'maxWeightKg' ? 'active' : '') + '" data-pmetric="maxWeightKg">最大重量</button>' +
+                '<button type="button" class="' + (ui.progressMetric === 'est1RM' ? 'active' : '') + '" data-pmetric="est1RM">估测 1RM</button>' +
+                '<button type="button" class="' + (ui.progressMetric === 'volumeKg' ? 'active' : '') + '" data-pmetric="volumeKg">单次容量</button>' +
+              '</div>' +
+            '</div>' +
+            Charts.renderExerciseProgressSvg(exSeries, ui.progressMetric)) +
       '</section>' +
 
       '<section class="card">' +
@@ -2226,6 +2549,10 @@
           '<button type="button" class="btn btn-secondary btn-sm" id="btnImportJson">导入恢复</button>' +
           '<button type="button" class="btn btn-secondary btn-sm" id="btnLoadSample">示例数据</button>' +
           '<button type="button" class="btn btn-danger btn-sm" id="btnClearAll">清空数据</button>' +
+        '</div>' +
+        '<div class="version-foot">' +
+          '<span class="card-subtitle num">当前版本 ' + escapeHtml(APP_VERSION) + ' · ' + escapeHtml(APP_CACHE_NAME) + (backupStatus.lastBackupDate ? ' · 上次备份 ' + escapeHtml(backupStatus.lastBackupDate) : '') + '</span>' +
+          '<button type="button" class="btn btn-secondary btn-sm" id="btnCheckUpdate">检查更新</button>' +
         '</div>' +
       '</section>';
   }
@@ -2502,9 +2829,7 @@
       });
 
       root.querySelector('#btnDelSleepInSheet').addEventListener('click', function () {
-        DB.deleteRecord(dbConn, 'sleepLogs', sleepRec.id)
-          .then(function () { closeSheet(); return reloadFromDB(); })
-          .then(function () { showToast('已删除睡眠记录'); });
+        deleteRecordWithUndo('sleepLogs', sleepRec, '已删除睡眠记录', true);
       });
 
       root.querySelector('#btnSaveSleepEdit').addEventListener('click', function () {
@@ -2604,9 +2929,8 @@
 
     mainView.querySelectorAll('[data-del-diet]').forEach(function (btn) {
       btn.addEventListener('click', function () {
-        DB.deleteRecord(dbConn, 'dietLogs', btn.dataset.delDiet)
-          .then(reloadFromDB)
-          .then(function () { showToast('已删除饮食记录'); });
+        var rec = appState.dietLogs.find(function (x) { return x.id === btn.dataset.delDiet; });
+        if (rec) deleteRecordWithUndo('dietLogs', rec, '已删除饮食记录', false);
       });
     });
 
@@ -2682,6 +3006,43 @@
     var openWoBtn = document.getElementById('btnOpenWorkoutSheet');
     if (openWoBtn) openWoBtn.addEventListener('click', function () { openAddWorkoutSheet(null); });
 
+    var openRestBtn = document.getElementById('btnOpenRestTimer');
+    if (openRestBtn) openRestBtn.addEventListener('click', openRestTimerSheet);
+
+    var saveWtTplBtn = document.getElementById('btnSaveWorkoutTpl');
+    if (saveWtTplBtn) saveWtTplBtn.addEventListener('click', openSaveWorkoutTemplateSheet);
+
+    var manageWtTplBtn = document.getElementById('btnManageWorkoutTpls');
+    if (manageWtTplBtn) manageWtTplBtn.addEventListener('click', openManageWorkoutTemplatesSheet);
+
+    var copyLastWkBtn = document.getElementById('btnCopyLastWeekWorkout');
+    if (copyLastWkBtn) {
+      copyLastWkBtn.addEventListener('click', function () {
+        var lastWk = Calc.addDays(ui.activeDate, -7);
+        var src = (appStateIndex && appStateIndex.workoutByDate[lastWk]) || appState.workoutLogs.filter(function (x) { return x.date === lastWk; });
+        if (src.length === 0) return showToast('上周同日（' + lastWk.slice(5) + '）无训练记录可复制');
+        var ts = nowIso();
+        var copies = src.map(function (w) {
+          var copy = JSON.parse(JSON.stringify(w));
+          copy.id = uuid();
+          copy.date = ui.activeDate;
+          copy.createdAt = ts;
+          copy.updatedAt = ts;
+          return copy;
+        });
+        DB.putRecords(dbConn, 'workoutLogs', copies)
+          .then(reloadFromDB)
+          .then(function () { showToast('已复制上周同日训练（' + copies.length + ' 项）'); });
+      });
+    }
+
+    mainView.querySelectorAll('[data-apply-workout-tpl]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var tpl = (appState.workoutTemplates || []).find(function (t) { return t.id === btn.dataset.applyWorkoutTpl; });
+        if (tpl) applyWorkoutTemplate(tpl);
+      });
+    });
+
     mainView.querySelectorAll('[data-edit-workout]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         var wo = appState.workoutLogs.find(function (x) { return x.id === btn.dataset.editWorkout; });
@@ -2691,9 +3052,8 @@
 
     mainView.querySelectorAll('[data-del-workout]').forEach(function (btn) {
       btn.addEventListener('click', function () {
-        DB.deleteRecord(dbConn, 'workoutLogs', btn.dataset.delWorkout)
-          .then(reloadFromDB)
-          .then(function () { showToast('已删除训练记录'); });
+        var wo = appState.workoutLogs.find(function (x) { return x.id === btn.dataset.delWorkout; });
+        if (wo) deleteRecordWithUndo('workoutLogs', wo, '已删除训练记录', false);
       });
     });
 
@@ -2815,9 +3175,8 @@
     mainView.querySelectorAll('[data-del-body]').forEach(function (btn) {
       btn.addEventListener('click', function (e) {
         e.stopPropagation();
-        DB.deleteRecord(dbConn, 'bodyLogs', btn.dataset.delBody)
-          .then(reloadFromDB)
-          .then(function () { showToast('已删除身体记录'); });
+        var rec = appState.bodyLogs.find(function (b) { return b.id === btn.dataset.delBody; });
+        if (rec) deleteRecordWithUndo('bodyLogs', rec, '已删除身体记录', false);
       });
     });
 
@@ -2923,13 +3282,44 @@
 
     mainView.querySelectorAll('[data-del-sleep]').forEach(function (btn) {
       btn.addEventListener('click', function () {
-        DB.deleteRecord(dbConn, 'sleepLogs', btn.dataset.delSleep)
-          .then(reloadFromDB)
-          .then(function () { showToast('已删除睡眠记录'); });
+        var rec = appState.sleepLogs.find(function (s) { return s.id === btn.dataset.delSleep; });
+        if (rec) deleteRecordWithUndo('sleepLogs', rec, '已删除睡眠记录', false);
       });
     });
 
-    // Cycle & Settings events (Unlimited pagination)
+    // Cycle & Settings events (Unlimited pagination, multi-range trends, interactive charts, backup & update)
+    mainView.querySelectorAll('#weightRangeTabs button').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        ui.weightRangeDays = Number(btn.dataset.wrange) || 7;
+        render();
+      });
+    });
+
+    var progExSel = document.getElementById('progressExSelect');
+    if (progExSel) {
+      progExSel.addEventListener('change', function () {
+        ui.progressExercise = progExSel.value;
+        render();
+      });
+    }
+
+    mainView.querySelectorAll('#progressMetricTabs button').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        ui.progressMetric = btn.dataset.pmetric || 'maxWeightKg';
+        render();
+      });
+    });
+
+    mainView.querySelectorAll('[data-chart-date]').forEach(function (hit) {
+      hit.addEventListener('click', function () {
+        var d = hit.getAttribute('data-chart-date');
+        if (!d) return;
+        ui.activeDate = d;
+        switchTab('today');
+        showToast('已跳转至 ' + d + ' 记录');
+      });
+    });
+
     var prevCyc = document.getElementById('btnPrevCycle');
     if (prevCyc) prevCyc.addEventListener('click', function () { ui.cycleOffset -= 1; render(); });
     var curCyc = document.getElementById('btnCurrentCycle');
@@ -2970,74 +3360,115 @@
     var profBtn = document.getElementById('btnOpenProfileSheet');
     if (profBtn) profBtn.addEventListener('click', openProfileSheet);
 
-    var expBtn = document.getElementById('btnExportJson');
-    if (expBtn) {
-      expBtn.addEventListener('click', function () {
-        var exportData = Object.assign({ exportedAt: nowIso() }, appState);
-        var jsonText = JSON.stringify(exportData, null, 2);
-        var fileName = 'fitpulse-backup-' + ui.todayDate + '.json';
+    function triggerJsonExport() {
+      var ts = nowIso();
+      var exportData = Object.assign({ exportedAt: ts }, appState, { lastBackupAt: ts });
+      var jsonText = JSON.stringify(exportData, null, 2);
+      var fileName = 'fitpulse-backup-' + ui.todayDate + '.json';
 
-        function fallbackDownload() {
-          var blob = new Blob([jsonText], { type: 'application/json' });
-          var url = URL.createObjectURL(blob);
-          var a = document.createElement('a');
-          a.href = url;
-          a.download = fileName;
-          document.body.appendChild(a);
-          a.click();
-          document.body.removeChild(a);
-          setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
-          showToast('已导出 JSON 备份文件');
-        }
+      function markBackupDone(toastMsg) {
+        DB.putMeta(dbConn, 'lastBackupAt', ts)
+          .then(function () {
+            appState.lastBackupAt = ts;
+            if (ui.tab === 'cycle') render();
+            showToast(toastMsg);
+          })
+          .catch(function () { showToast(toastMsg); });
+      }
 
-        var isStandalone = Boolean(
-          (window.navigator && window.navigator.standalone === true) ||
-          (typeof window.matchMedia === 'function' && window.matchMedia('(display-mode: standalone)').matches)
-        );
-        if (isStandalone && typeof File === 'function' && navigator.canShare && typeof navigator.share === 'function') {
-          try {
-            var shareFile = new File([jsonText], fileName, { type: 'application/json' });
-            if (navigator.canShare({ files: [shareFile] })) {
-              navigator.share({ files: [shareFile], title: 'FitPulse 数据备份' })
-                .then(function () { showToast('备份文件已分享/保存'); })
-                .catch(function (err) {
-                  if (err && err.name === 'AbortError') return;
-                  fallbackDownload();
-                });
-              return;
-            }
-          } catch (_) {}
-        }
-        fallbackDownload();
-      });
+      function fallbackDownload() {
+        var blob = new Blob([jsonText], { type: 'application/json' });
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement('a');
+        a.href = url;
+        a.download = fileName;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
+        markBackupDone('已导出 JSON 备份文件');
+      }
+
+      var isStandalone = Boolean(
+        (window.navigator && window.navigator.standalone === true) ||
+        (typeof window.matchMedia === 'function' && window.matchMedia('(display-mode: standalone)').matches)
+      );
+      if (isStandalone && typeof File === 'function' && navigator.canShare && typeof navigator.share === 'function') {
+        try {
+          var shareFile = new File([jsonText], fileName, { type: 'application/json' });
+          if (navigator.canShare({ files: [shareFile] })) {
+            navigator.share({ files: [shareFile], title: 'FitPulse 数据备份' })
+              .then(function () { markBackupDone('备份文件已分享/保存'); })
+              .catch(function (err) {
+                if (err && err.name === 'AbortError') return;
+                fallbackDownload();
+              });
+            return;
+          }
+        } catch (_) {}
+      }
+      fallbackDownload();
     }
+
+    var expBtn = document.getElementById('btnExportJson');
+    if (expBtn) expBtn.addEventListener('click', triggerJsonExport);
+
+    var remindExpBtn = document.getElementById('btnBackupRemindExport');
+    if (remindExpBtn) remindExpBtn.addEventListener('click', triggerJsonExport);
 
     var impBtn = document.getElementById('btnImportJson');
     if (impBtn) impBtn.addEventListener('click', openImportSheet);
 
+    var checkUpdBtn = document.getElementById('btnCheckUpdate');
+    if (checkUpdBtn) checkUpdBtn.addEventListener('click', checkForAppUpdate);
+
     var sampleBtn = document.getElementById('btnLoadSample');
     if (sampleBtn) {
       sampleBtn.addEventListener('click', function () {
-        if (!window.confirm('载入 14 天示例数据将覆盖当前本地记录，确认继续吗？')) return;
-        var sample = Mock.createSampleState(ui.todayDate);
-        DB.importPayloadAtomic(dbConn, sample, 'overwrite')
-          .then(function () {
-            ui.activeDate = ui.todayDate;
-            ui.cycleOffset = 0;
-            return reloadFromDB();
-          })
-          .then(function () { showToast('已载入 14 天示例数据'); });
+        openConfirmSheet({
+          title: '载入 14 天示例数据',
+          message: '载入示例数据将覆盖当前本地记录，建议先导出备份。确认继续吗？',
+          confirmLabel: '确认覆盖载入',
+          cancelLabel: '取消',
+          danger: true,
+          onConfirm: function () {
+            var sample = Mock.createSampleState(ui.todayDate);
+            DB.importPayloadAtomic(dbConn, sample, 'overwrite')
+              .then(function () {
+                ui.activeDate = ui.todayDate;
+                ui.cycleOffset = 0;
+                return reloadFromDB();
+              })
+              .then(function () { showToast('已载入 14 天示例数据'); });
+          }
+        });
       });
     }
 
     var clearBtn = document.getElementById('btnClearAll');
     if (clearBtn) {
       clearBtn.addEventListener('click', function () {
-        if (!window.confirm('高危操作：确定清空全部本地数据吗？建议先点击“导出 JSON 备份”。')) return;
-        if (!window.confirm('请再次确认：清空后无法撤销，是否立即清空？')) return;
-        DB.clearAllData(dbConn)
-          .then(reloadFromDB)
-          .then(function () { showToast('已清空全部本地数据'); });
+        openConfirmSheet({
+          title: '清空全部本地数据',
+          message: '高危操作：确定清空全部本地记录吗？建议先点击「导出备份」留存文件。',
+          confirmLabel: '下一步确认',
+          cancelLabel: '取消',
+          danger: true,
+          onConfirm: function () {
+            openConfirmSheet({
+              title: '最后确认清空',
+              message: '清空后所有本地饮食、训练、体重与睡眠记录均无法撤销，是否立即清空？',
+              confirmLabel: '立即永久清空',
+              cancelLabel: '我再想想',
+              danger: true,
+              onConfirm: function () {
+                DB.clearAllData(dbConn)
+                  .then(reloadFromDB)
+                  .then(function () { showToast('已清空全部本地数据'); });
+              }
+            });
+          }
+        });
       });
     }
   }
@@ -3147,6 +3578,53 @@
     fabQuickAdd.addEventListener('click', openQuickAddSheet);
   }
 
+  if (restTimerPill) {
+    restTimerPill.addEventListener('click', openRestTimerSheet);
+  }
+  if (Timer) {
+    Timer.subscribe(function (st) {
+      if (!restTimerPill || !restTimerPillText) return;
+      if (st.running) {
+        restTimerPill.hidden = false;
+        restTimerPillText.textContent = st.formatted;
+      } else {
+        restTimerPill.hidden = true;
+      }
+    });
+    Timer.onFinish(function () {
+      showToast('组间休息结束，准备下一组！', { duration: 4000 });
+    });
+  }
+
+  // Week strip delegated click + horizontal swipe left/right to switch previous/next week
+  if (weekStrip) {
+    var wsSwipeX = null;
+    var wsSwipeY = null;
+    weekStrip.addEventListener('click', function (e) {
+      var btn = e.target && e.target.closest && e.target.closest('[data-week-date]');
+      if (!btn) return;
+      ui.activeDate = btn.dataset.weekDate;
+      render();
+    });
+    weekStrip.addEventListener('touchstart', function (e) {
+      if (!e.touches || e.touches.length !== 1) return;
+      wsSwipeX = e.touches[0].clientX;
+      wsSwipeY = e.touches[0].clientY;
+    }, { passive: true });
+    weekStrip.addEventListener('touchend', function (e) {
+      if (wsSwipeX === null || !e.changedTouches || e.changedTouches.length !== 1) return;
+      var dx = e.changedTouches[0].clientX - wsSwipeX;
+      var dy = e.changedTouches[0].clientY - wsSwipeY;
+      wsSwipeX = null;
+      wsSwipeY = null;
+      if (Math.abs(dx) > 42 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+        ui.activeDate = Calc.addDays(ui.activeDate, dx < 0 ? 7 : -7);
+        render();
+        showToast(dx < 0 ? '已切换到下一周' : '已切换到上一周');
+      }
+    }, { passive: true });
+  }
+
   document.getElementById('btnPrevDate').addEventListener('click', function () {
     ui.activeDate = Calc.addDays(ui.activeDate, -1);
     render();
@@ -3207,8 +3685,19 @@
   }
 
   document.getElementById('sheetCloseBtn').addEventListener('click', closeSheet);
-  sheet.addEventListener('click', function (e) {
-    if (e.target === sheet) closeSheet();
+  // Require both pointerdown and pointerup outside the sheet bounding box so dragging
+  // text selection onto the backdrop never accidentally dismisses the dialog.
+  var sheetPressedOutside = false;
+  function isOutsideSheet(e) {
+    var r = sheet.getBoundingClientRect();
+    return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+  }
+  sheet.addEventListener('pointerdown', function (e) {
+    sheetPressedOutside = isOutsideSheet(e);
+  });
+  sheet.addEventListener('pointerup', function (e) {
+    if (sheetPressedOutside && isOutsideSheet(e)) closeSheet();
+    sheetPressedOutside = false;
   });
 
   // Block iOS Safari pinch-to-zoom, multi-touch zoom, and outer-chrome rubber-band drag
@@ -3289,6 +3778,7 @@
     })
     .then(function (res) {
       appState = res[0];
+      appStateIndex = Calc.buildStateIndex(appState);
       persistenceStatus = res[1];
       render();
     })

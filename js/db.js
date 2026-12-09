@@ -6,7 +6,7 @@
   'use strict';
 
   var DB_NAME = 'FitPulseDB';
-  var DB_VERSION = 1;
+  var DB_VERSION = 2;
   var ENTITY_STORES = [
     'profileSnapshots',
     'dietLogs',
@@ -15,6 +15,7 @@
     'presetCombos',
     'workoutLogs',
     'customExercises',
+    'workoutTemplates',
     'bodyLogs',
     'sleepLogs'
   ];
@@ -76,7 +77,8 @@
         cycleSettings: metaMap.cycleSettings || {
           mode: 'natural_week',
           customStartDate: null
-        }
+        },
+        lastBackupAt: metaMap.lastBackupAt || null
       };
       ENTITY_STORES.forEach(function (s) {
         state[s] = storeReqs[s].result || [];
@@ -141,6 +143,10 @@
             if (payload.cycleSettings) {
               tx.objectStore('meta').put({ key: 'cycleSettings', value: payload.cycleSettings });
             }
+            if (typeof payload.lastBackupAt === 'string' && payload.lastBackupAt &&
+                (!existing.lastBackupAt || payload.lastBackupAt > existing.lastBackupAt)) {
+              tx.objectStore('meta').put({ key: 'lastBackupAt', value: payload.lastBackupAt });
+            }
             ENTITY_STORES.forEach(function (storeName) {
               var incoming = Array.isArray(payload[storeName]) ? payload[storeName] : [];
               var existList = existing[storeName] || [];
@@ -170,6 +176,9 @@
         ALL_STORES.forEach(function (s) { tx.objectStore(s).clear(); });
         if (payload.cycleSettings) {
           tx.objectStore('meta').put({ key: 'cycleSettings', value: payload.cycleSettings });
+        }
+        if (typeof payload.lastBackupAt === 'string' && payload.lastBackupAt) {
+          tx.objectStore('meta').put({ key: 'lastBackupAt', value: payload.lastBackupAt });
         }
         ENTITY_STORES.forEach(function (storeName) {
           var list = Array.isArray(payload[storeName]) ? payload[storeName] : [];

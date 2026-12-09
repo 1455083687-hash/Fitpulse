@@ -831,81 +831,7 @@ svg {
   margin-top: 2px;
 }
 
-/* Hero Calorie Ring (Legacy fallback kept for compatibility) */
-.hero-grid {
-  display: grid;
-  grid-template-columns: 126px 1fr;
-  gap: 14px;
-  align-items: center;
-}
-
-.ring-wrap {
-  position: relative;
-  width: 126px;
-  height: 126px;
-  display: grid;
-  place-items: center;
-}
-
-.ring-wrap svg {
-  transform: rotate(-90deg);
-  width: 126px;
-  height: 126px;
-}
-
-.ring-center {
-  position: absolute;
-  text-align: center;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-}
-
-.ring-value {
-  font-size: 22px;
-  font-weight: 700;
-  letter-spacing: -0.5px;
-  line-height: 1.1;
-}
-
-.ring-label {
-  font-size: 11px;
-  color: var(--text-secondary);
-  margin-top: 2px;
-}
-
-.hero-stats {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.stat-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  font-size: 13px;
-}
-
-.stat-row .label {
-  color: var(--text-secondary);
-}
-
-.stat-row .val {
-  font-weight: 600;
-}
-
-/* Completion Switch Bar */
-.complete-bar {
-  margin-top: 12px;
-  padding-top: 10px;
-  border-top: 1px solid var(--border-subtle);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-
+/* Completion Toggle Pill & Shared Micro-Indicators */
 .toggle-btn {
   display: inline-flex;
   align-items: center;
@@ -937,92 +863,12 @@ svg {
   font-size: 9px;
 }
 
-/* Macro Bars */
-.macro-list {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 10px;
-}
-
-.macro-box {
-  background: var(--bg-elevated);
-  border-radius: var(--radius-md);
-  padding: 10px;
-}
-
-.macro-head {
-  display: flex;
-  justify-content: space-between;
-  font-size: 11px;
-  color: var(--text-secondary);
-  margin-bottom: 4px;
-}
-
-.macro-val {
-  font-size: 15px;
-  font-weight: 700;
-  margin-bottom: 6px;
-}
-
-.macro-val span {
-  font-size: 11px;
-  font-weight: 400;
-  color: var(--text-muted);
-}
-
-.progress-track {
-  position: relative;
-  height: 6px;
-  border-radius: 999px;
-  background: var(--track-bg);
-  overflow: hidden;
-}
-
-.progress-fill {
-  height: 100%;
-  border-radius: 999px;
-  transition: width 0.25s ease;
-}
-
 .progress-tick {
   position: absolute;
   top: 0;
   bottom: 0;
   width: 2px;
   background: var(--tick-color);
-}
-
-/* Quick Actions */
-.quick-grid {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 8px;
-}
-
-.quick-btn {
-  background: var(--bg-card);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  padding: 11px 6px;
-  color: var(--text-primary);
-  cursor: pointer;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 5px;
-  font-size: 12px;
-  font-weight: 500;
-  box-shadow: var(--card-shadow);
-  transition: background 0.15s, border-color 0.15s, transform 0.12s ease;
-}
-
-.quick-btn:active {
-  transform: scale(0.96);
-}
-
-.quick-btn:hover {
-  background: var(--bg-elevated);
-  border-color: var(--border-strong);
 }
 
 .quick-icon {
@@ -1416,6 +1262,10 @@ dialog.sheet {
   box-shadow: 0 -10px 40px rgba(0, 0, 0, 0.22);
 }
 
+dialog.sheet:modal {
+  overscroll-behavior: contain;
+}
+
 dialog.sheet[open] {
   animation: sheetSlideUp 0.22s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
@@ -1427,6 +1277,8 @@ dialog.sheet.closing {
 dialog.sheet::backdrop {
   background: var(--backdrop-bg);
   backdrop-filter: blur(4px);
+  overflow: hidden;
+  overscroll-behavior: contain;
   animation: backdropFadeIn 0.2s ease forwards;
 }
 
@@ -1496,28 +1348,228 @@ dialog.sheet::backdrop {
   display: none;
 }
 
-/* Toast */
+/* Top-Layer Popover Toast (renders reliably above <dialog> modals + Undo support) */
+.toast-region {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 60;
+}
+
 .toast {
   position: fixed;
+  inset: auto;
+  margin: 0;
   top: calc(62px + env(safe-area-inset-top, 0px));
   left: 50%;
-  transform: translateX(-50%);
+  transform: translateX(-50%) translateY(-6px);
+  max-width: min(392px, calc(100vw - 24px));
   background: var(--toast-bg);
   color: var(--toast-text);
   border: 1px solid var(--border-strong);
-  padding: 8px 14px;
+  padding: 8px 12px 8px 14px;
   border-radius: 999px;
   font-size: 12px;
   font-weight: 500;
+  line-height: 1.35;
   z-index: 60;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
-  pointer-events: none;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  pointer-events: auto;
   opacity: 0;
-  transition: opacity 0.2s ease;
+  transition: opacity 0.18s ease, transform 0.18s ease, display 0.18s ease, overlay 0.18s ease;
+  transition-behavior: allow-discrete;
 }
 
+.toast[popover]:not(:popover-open) {
+  display: none;
+  opacity: 0;
+  transform: translateX(-50%) translateY(-6px);
+}
+
+.toast[popover]:popover-open,
 .toast.show {
+  display: inline-flex;
   opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+@starting-style {
+  .toast[popover]:popover-open {
+    opacity: 0;
+    transform: translateX(-50%) translateY(-6px);
+  }
+}
+
+@supports not selector(:popover-open) {
+  .toast[popover]:not(.show) {
+    display: none;
+  }
+}
+
+.toast-msg {
+  overflow-wrap: anywhere;
+}
+
+.toast-action {
+  flex-shrink: 0;
+  background: var(--accent-teal);
+  color: var(--btn-primary-text);
+  border: none;
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.toast-close {
+  flex-shrink: 0;
+  background: transparent;
+  border: none;
+  color: inherit;
+  opacity: 0.65;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.toast-close:hover {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toast {
+    transition: none;
+  }
+  dialog.sheet[open],
+  dialog.sheet.closing,
+  dialog.sheet::backdrop {
+    animation: none;
+  }
+}
+
+/* Floating Rest Timer Pill & Inline Strength Rest Bar */
+.rest-timer-pill {
+  position: absolute;
+  left: 16px;
+  bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+  height: 40px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(99, 102, 241, 0.32);
+  background: var(--bg-glass-bottom);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  color: var(--accent-indigo);
+  box-shadow: var(--dock-shadow);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  touch-action: none;
+  z-index: 32;
+}
+
+.rest-timer-pill[hidden] {
+  display: none;
+}
+
+.rest-timer-stage {
+  text-align: center;
+  padding: 12px 0 6px;
+}
+
+.rest-timer-big {
+  font-size: 46px;
+  font-weight: 800;
+  letter-spacing: -1px;
+  color: var(--accent-teal);
+  line-height: 1.1;
+  margin-bottom: 6px;
+}
+
+.rest-inline-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  flex-wrap: wrap;
+}
+
+.rest-inline-label {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.rest-inline-time {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--accent-indigo);
+}
+
+/* Backup Reminder Banner, Multi-Range Pills, Interactive Charts & Version Footer */
+.backup-remind-card {
+  border-color: rgba(245, 158, 11, 0.35);
+  background: linear-gradient(135deg, var(--accent-amber-soft), var(--bg-card) 68%);
+}
+
+.range-pills {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+}
+
+.range-pills button {
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 4px 8px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.range-pills button.active {
+  background: var(--bg-card);
+  color: var(--text-primary);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.10);
+}
+
+.chart-hit {
+  cursor: pointer;
+}
+
+.chart-hit:hover,
+.chart-hit:active {
+  opacity: 0.8;
+}
+
+.version-foot {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 
 /* Utility */

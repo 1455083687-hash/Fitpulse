@@ -6,6 +6,8 @@
   'use strict';
 
   var Calc = root.FitCalc || (typeof require === 'function' ? require('../js/calc.js') : null);
+  var Charts = root.FitCharts || (typeof require === 'function' ? require('../js/charts.js') : null);
+  var Timer = root.FitTimer || (typeof require === 'function' ? require('../js/timer.js') : null);
   var Mock = root.FitMockData || null;
 
   var results = [];
@@ -568,7 +570,8 @@
     assertEqual(htmlSrc.indexOf('id="sheetDragHandle"') !== -1, true, 'sheet grabber in html');
     assertEqual(htmlSrc.indexOf('离线 PWA') === -1, true, 'PWA badge removed');
     if (swSrc !== null) {
-      assertEqual(swSrc.indexOf("'fitpulse-v1-shell-19'") !== -1, true, 'sw cache bumped to shell-19');
+      assertEqual(swSrc.indexOf("'fitpulse-v1-shell-20'") !== -1, true, 'sw cache bumped to shell-20');
+      assertEqual(swSrc.indexOf("'./js/charts.js'") !== -1 && swSrc.indexOf("'./js/timer.js'") !== -1, true, 'sw caches charts.js and timer.js');
     }
 
     // Style A minimalist Bento layout checks
@@ -628,6 +631,154 @@
     assertEqual(appSrc.indexOf('e.touches.length > 1') !== -1, true, 'blocks multi-touch pinch zoom');
     assertEqual(appSrc.indexOf("target.closest('.main-content, .sheet-body, .food-pick-list, .combo-strip, textarea')") !== -1, true, 'blocks outer-chrome rubber-band drag without breaking scroll areas');
     assertEqual(appSrc.indexOf('bindSheetDragTarget(sheetHeaderEl)') !== -1, true, 'supports swipe-down on sheet header');
+  });
+
+  // 27. Date index cache, 30/90d weight trends, exercise progress 1RM, backup reminder & workoutTemplates validation
+  test('buildStateIndex, multi-range weight trends, exercise progress 1RM, backup reminder, and workoutTemplates validation', function () {
+    var state = {
+      profileSnapshots: [{ id: 'p1', effectiveDate: '2026-10-01', gender: 'male', age: 26, heightCm: 176, initialWeightKg: 76, activityFactor: 1.3, goalMode: 'fat_loss', updatedAt: '2026-10-01T00:00:00Z' }],
+      dietLogs: [{ id: 'd1', date: '2026-12-08', mealType: 'lunch', foodName: '鸡胸肉', grams: 200, kcal: 260, proteinG: 48, carbsG: 0, fatG: 6, updatedAt: '2026-12-08T12:00:00Z' }],
+      dietCompletions: [{ id: 'dc1', date: '2026-12-08', isComplete: true, updatedAt: '2026-12-08T21:00:00Z' }],
+      workoutLogs: [
+        { id: 'w1', date: '2026-12-01', type: 'strength', name: '高位下拉', muscleGroup: '背', isUnilateral: false, sets: [{ weightKg: 40, reps: 12 }, { weightKg: 40, reps: 10 }], updatedAt: '2026-12-01T18:00:00Z' },
+        { id: 'w2', date: '2026-12-08', type: 'strength', name: '高位下拉', muscleGroup: '背', isUnilateral: false, sets: [{ weightKg: 45, reps: 10 }, { weightKg: 45, reps: 10 }], updatedAt: '2026-12-08T18:00:00Z' }
+      ],
+      bodyLogs: [
+        { id: 'b1', date: '2026-11-15', weightKg: 75.8, updatedAt: '2026-11-15T08:00:00Z' },
+        { id: 'b2', date: '2026-12-01', weightKg: 74.9, updatedAt: '2026-12-01T08:00:00Z' },
+        { id: 'b3', date: '2026-12-08', weightKg: 74.1, updatedAt: '2026-12-08T08:00:00Z' }
+      ],
+      sleepLogs: [],
+      lastBackupAt: null
+    };
+
+    var idx = Calc.buildStateIndex(state);
+    assertEqual(idx.loggedDates['2026-12-08'], true, 'loggedDates marks active log dates');
+    var sumDirect = Calc.summarizeDay('2026-12-08', state);
+    var sumIndexed = Calc.summarizeDay('2026-12-08', state, idx);
+    assertEqual(sumIndexed.intakeKcal, sumDirect.intakeKcal, 'indexed summarizeDay matches direct intakeKcal');
+    assertEqual(sumIndexed.strengthVolumeKg, sumDirect.strengthVolumeKg, 'indexed summarizeDay matches direct strengthVolumeKg');
+    assertEqual(sumIndexed.isDietComplete, true, 'indexed diet complete preserved');
+
+    var wt30 = Calc.getWeightTrendPoints(state.bodyLogs, '2026-12-08', 30);
+    assertEqual(wt30.points.length, 3, '30-day trend captures all 3 points');
+    assertEqual(wt30.deltaKg, -1.7, '30-day delta = 74.1 - 75.8 = -1.7');
+    var wt7 = Calc.getWeightTrendPoints(state.bodyLogs, '2026-12-08', 7);
+    assertEqual(wt7.points.length, 1, '7-day trend captures only 12-08');
+
+    var exNames = Calc.getLoggedStrengthExerciseNames(state.workoutLogs);
+    assertEqual(exNames.length, 1);
+    assertEqual(exNames[0].name, '高位下拉');
+    var prog = Calc.getExerciseProgressSeries('高位下拉', state.workoutLogs, 10);
+    assertEqual(prog.points.length, 2);
+    assertEqual(prog.prWeightKg, 45, 'PR max weight = 45 kg');
+    // 45 * (1 + 10/30) = 60.0
+    assertEqual(prog.prEst1RM, 60, 'PR est 1RM = 60 kg');
+    assertEqual(prog.prVolumeKg, 900, 'PR volume = 900 kg');
+
+    assertEqual(Calc.getBackupReminderStatus(state, '2026-12-09', 7).shouldRemind, true, 'never backed up with data reminds');
+    assertEqual(Calc.getBackupReminderStatus(Object.assign({}, state, { lastBackupAt: '2026-12-06T10:00:00Z' }), '2026-12-09', 7).shouldRemind, false, '3 days ago does not remind');
+    assertEqual(Calc.getBackupReminderStatus(Object.assign({}, state, { lastBackupAt: '2026-12-01T10:00:00Z' }), '2026-12-09', 7).shouldRemind, true, '8 days ago reminds');
+    assertEqual(Calc.getBackupReminderStatus({ dietLogs: [], workoutLogs: [], bodyLogs: [], sleepLogs: [] }, '2026-12-09', 7).shouldRemind, false, 'empty DB does not remind');
+
+    // workoutTemplates validation in backup payload
+    var validPayload = {
+      schemaVersion: 1,
+      profileSnapshots: state.profileSnapshots,
+      dietLogs: [], dietCompletions: [], workoutLogs: [], bodyLogs: [], sleepLogs: [],
+      workoutTemplates: [{ id: 'wt1', name: '背日', items: [{ type: 'strength', name: '高位下拉' }], updatedAt: '2026-12-09T00:00:00Z' }],
+      lastBackupAt: '2026-12-09T00:00:00Z'
+    };
+    assertEqual(Calc.validateBackupPayload(validPayload, 1).valid, true, 'valid workoutTemplates accepted');
+
+    var badTpl = JSON.parse(JSON.stringify(validPayload));
+    badTpl.workoutTemplates[0].items = [];
+    assertEqual(Calc.validateBackupPayload(badTpl, 1).valid, false, 'empty workoutTemplate items rejected');
+  });
+
+  // 28. Charts module & Rest Timer module functional checks
+  test('FitCharts renders interactive trend SVGs and FitTimer formats & controls countdowns', function () {
+    if (Charts) {
+      var wtSvg = Charts.renderWeightTrendSvg({
+        startDate: '2026-11-10',
+        endDate: '2026-12-09',
+        rangeDays: 30,
+        points: [
+          { date: '2026-11-15', weightKg: 75.5 },
+          { date: '2026-12-09', weightKg: 74.2 }
+        ],
+        minKg: 74.2,
+        maxKg: 75.5,
+        deltaKg: -1.3
+      });
+      assertEqual(wtSvg.indexOf('data-chart-date="2026-12-09"') !== -1, true, '30-day weight SVG includes interactive hit date');
+
+      var exSvg = Charts.renderExerciseProgressSvg({
+        exerciseName: '高位下拉',
+        points: [
+          { date: '2026-12-01', maxWeightKg: 40, est1RM: 56, volumeKg: 880 },
+          { date: '2026-12-08', maxWeightKg: 45, est1RM: 60, volumeKg: 900 }
+        ]
+      }, 'est1RM');
+      assertEqual(exSvg.indexOf('data-chart-date="2026-12-08"') !== -1, true, 'exercise progress SVG includes interactive hit date');
+    }
+
+    if (Timer) {
+      assertEqual(Timer.formatCountdown(90), '01:30');
+      assertEqual(Timer.formatCountdown(5), '00:05');
+      Timer.start(60);
+      assertEqual(Timer.getState().running, true, 'timer starts running');
+      Timer.pause();
+      assertEqual(Timer.getState().running, false, 'timer pauses cleanly');
+      Timer.adjust(15);
+      assertEqual(Timer.getState().remainingSec >= 70 && Timer.getState().remainingSec <= 75, true, 'timer adjust +15s works');
+      Timer.stop();
+      assertEqual(Timer.getState().running, false, 'timer stops cleanly');
+    }
+  });
+
+  // 29. v20 UX, Top-Layer Toast, PWA manifest, .assetsignore, version sync, and legacy CSS cleanup
+  test('v20 upgrades: Top-Layer popover toast, light manifest, .assetsignore, no window.confirm, version sync, and CSS cleanup', function () {
+    var htmlSrc = fetchTextSync('../index.html');
+    var cssSrc = fetchTextSync('../styles.css');
+    var appSrc = fetchTextSync('../js/app.js');
+    var swSrc = fetchTextSync('../sw.js');
+    var manifestSrc = fetchTextSync('../manifest.webmanifest');
+    var assetsIgnoreSrc = fetchTextSync('../.assetsignore');
+    if (htmlSrc === null || cssSrc === null || appSrc === null || swSrc === null) return;
+
+    // Top-Layer popover toast + Undo action + modal scroll containment + a11y fixes
+    assertEqual(htmlSrc.indexOf('id="toast" popover="manual"') !== -1, true, 'toast uses popover="manual"');
+    assertEqual(htmlSrc.indexOf('id="toastActionBtn"') !== -1, true, 'toast has action button for Undo');
+    assertEqual(htmlSrc.indexOf('id="mainView" aria-live="polite"') === -1, true, 'removed overly broad aria-live on mainView');
+    assertEqual(htmlSrc.indexOf('id="appSheet" aria-labelledby="sheetTitle"') !== -1, true, 'dialog named with aria-labelledby');
+    assertEqual(cssSrc.indexOf('transition-behavior: allow-discrete;') !== -1, true, 'toast animates top-layer with allow-discrete');
+    assertEqual(cssSrc.indexOf('dialog.sheet:modal') !== -1 && cssSrc.indexOf('overflow: hidden;\n  overscroll-behavior: contain;') !== -1, true, 'dialog modal and backdrop contain scroll');
+
+    // No browser window.confirm() remaining; native bottom-sheet confirm & undo delete wired
+    assertEqual(appSrc.indexOf('window.confirm(') === -1, true, 'no browser window.confirm() remaining');
+    assertEqual(appSrc.indexOf('function openConfirmSheet(') !== -1, true, 'native confirm sheet implemented');
+    assertEqual(appSrc.indexOf('function deleteRecordWithUndo(') !== -1, true, 'undo delete helper implemented');
+    assertEqual(appSrc.indexOf('id="btnCheckUpdate"') !== -1, true, 'manual update check button present');
+
+    // Version sync between app.js and sw.js
+    var swMatch = swSrc.match(/CACHE_NAME\s*=\s*['"]([^'"]+)['"]/);
+    assertEqual(Boolean(swMatch && swMatch[1]), true, 'sw.js CACHE_NAME exists');
+    assertEqual(appSrc.indexOf("APP_CACHE_NAME = '" + swMatch[1] + "'") !== -1, true, 'app.js APP_CACHE_NAME matches sw.js');
+
+    // Manifest light theme sync & Cloudflare .assetsignore
+    if (manifestSrc !== null) {
+      assertEqual(manifestSrc.indexOf('"background_color": "#f5f7f6"') !== -1, true, 'manifest background_color matches light theme');
+      assertEqual(manifestSrc.indexOf('"theme_color": "#f5f7f6"') !== -1, true, 'manifest theme_color matches light theme');
+    }
+    if (assetsIgnoreSrc !== null) {
+      assertEqual(assetsIgnoreSrc.indexOf('docs') !== -1 && assetsIgnoreSrc.indexOf('tests') !== -1 && assetsIgnoreSrc.indexOf('AGENTS.md') !== -1, true, '.assetsignore excludes non-runtime files');
+    }
+
+    // Legacy unused CSS cleaned up
+    assertEqual(cssSrc.indexOf('.hero-grid {') === -1, true, 'legacy .hero-grid removed');
+    assertEqual(cssSrc.indexOf('.quick-grid {') === -1, true, 'legacy .quick-grid removed');
+    assertEqual(cssSrc.indexOf('.macro-list {') === -1, true, 'legacy .macro-list removed');
   });
 
   function renderResults() {
