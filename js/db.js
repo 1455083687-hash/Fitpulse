@@ -6,7 +6,7 @@
   'use strict';
 
   var DB_NAME = 'FitPulseDB';
-  var DB_VERSION = 2;
+  var DB_VERSION = 3;
   var ENTITY_STORES = [
     'profileSnapshots',
     'dietLogs',
@@ -17,7 +17,8 @@
     'customExercises',
     'workoutTemplates',
     'bodyLogs',
-    'sleepLogs'
+    'sleepLogs',
+    'waterLogs'
   ];
   var ALL_STORES = ['meta'].concat(ENTITY_STORES);
 
@@ -152,7 +153,7 @@
               var existList = existing[storeName] || [];
               var merged = Calc.mergeTableById(existList, incoming, storeName);
               var os = tx.objectStore(storeName);
-              if (storeName === 'bodyLogs' || storeName === 'dietCompletions' || storeName === 'profileSnapshots') {
+              if (storeName === 'bodyLogs' || storeName === 'dietCompletions' || storeName === 'profileSnapshots' || storeName === 'waterLogs') {
                 os.clear();
               }
               merged.forEach(function (rec) { os.put(rec); });

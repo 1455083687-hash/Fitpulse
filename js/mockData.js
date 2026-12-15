@@ -19,6 +19,7 @@
     var workoutLogs = [];
     var bodyLogs = [];
     var sleepLogs = [];
+    var waterLogs = [];
     var seq = 1;
 
     function addMeal(date, mealType, foodId, grams) {
@@ -123,6 +124,14 @@
         createdAt: d + 'T07:30:00.000Z',
         updatedAt: d + 'T07:30:00.000Z'
       });
+
+      waterLogs.push({
+        id: 'water-' + d,
+        date: d,
+        ml: idx === dates.length - 1 ? 1500 : (idx % 3 === 0 ? 2000 : 2500),
+        createdAt: d + 'T18:00:00.000Z',
+        updatedAt: d + 'T18:00:00.000Z'
+      });
     });
 
     // Workouts with ACSM speed & incline for cardio
@@ -191,6 +200,7 @@
           age: 26,
           heightCm: 176,
           initialWeightKg: 76.4,
+          targetWeightKg: 70.0,
           activityFactor: 1.3,
           goalMode: 'fat_loss',
           customKcalDelta: null,
@@ -207,7 +217,8 @@
       dietCompletions: dietCompletions,
       workoutLogs: workoutLogs,
       bodyLogs: bodyLogs,
-      sleepLogs: sleepLogs
+      sleepLogs: sleepLogs,
+      waterLogs: waterLogs
     };
   }
 

@@ -8,6 +8,7 @@
   var Calc = root.FitCalc || (typeof require === 'function' ? require('../js/calc.js') : null);
   var Charts = root.FitCharts || (typeof require === 'function' ? require('../js/charts.js') : null);
   var Timer = root.FitTimer || (typeof require === 'function' ? require('../js/timer.js') : null);
+  var Insights = root.FitInsights || (typeof require === 'function' ? require('../js/insights.js') : null);
   var Mock = root.FitMockData || null;
 
   var results = [];
@@ -570,8 +571,8 @@
     assertEqual(htmlSrc.indexOf('id="sheetDragHandle"') !== -1, true, 'sheet grabber in html');
     assertEqual(htmlSrc.indexOf('离线 PWA') === -1, true, 'PWA badge removed');
     if (swSrc !== null) {
-      assertEqual(swSrc.indexOf("'fitpulse-v1-shell-23'") !== -1, true, 'sw cache bumped to shell-23');
-      assertEqual(swSrc.indexOf("'./js/charts.js'") !== -1 && swSrc.indexOf("'./js/timer.js'") !== -1, true, 'sw caches charts.js and timer.js');
+      assertEqual(swSrc.indexOf("'fitpulse-v1-shell-24'") !== -1, true, 'sw cache bumped to shell-24');
+      assertEqual(swSrc.indexOf("'./js/charts.js'") !== -1 && swSrc.indexOf("'./js/timer.js'") !== -1 && swSrc.indexOf("'./js/insights.js'") !== -1, true, 'sw caches charts.js, timer.js, and insights.js');
     }
 
     // Style A minimalist Bento layout checks
@@ -621,7 +622,7 @@
     assertEqual(htmlBodyBlock.indexOf('overflow: hidden') === -1, true, 'html, body must not clip overflow');
     assertEqual(htmlBodyBlock.indexOf('overscroll-behavior: none;') !== -1, true, 'prevents overscroll chain');
 
-    assertEqual(cssSrc.indexOf('padding: 14px 16px calc(150px + env(safe-area-inset-bottom, 0px));') !== -1, true, 'main-content clears dock + FAB + home indicator');
+    assertEqual(cssSrc.indexOf('padding: 0 0 calc(150px + env(safe-area-inset-bottom, 0px));') !== -1, true, 'main-content flush editorial layout clears dock + FAB + home indicator');
     assertEqual(cssSrc.indexOf('scroll-padding-bottom: calc(150px + env(safe-area-inset-bottom, 0px));') !== -1, true, 'scroll-padding clears floating dock + FAB');
     assertEqual(cssSrc.indexOf('.main-content::-webkit-scrollbar') !== -1, true, 'hides main web scrollbar');
     assertEqual(cssSrc.indexOf('.sheet-body::-webkit-scrollbar') !== -1, true, 'hides sheet web scrollbar');
@@ -929,6 +930,94 @@
     assertEqual(cssSrc.indexOf('::file-selector-button') !== -1, true, 'native file input button styled');
     assertEqual(cssSrc.indexOf('.set-col-labels') !== -1 && cssSrc.indexOf('.ws-sets-header') !== -1, true, 'workout set header CSS merged');
     assertEqual(cssSrc.indexOf('.food-pick-list::-webkit-scrollbar') !== -1, true, 'food-pick-list scrollbar hidden');
+  });
+
+  // 32. v24 Editorial Redesign, Insights Engine, Water Logs, Leveling, PR Detection & Body Capability
+  test('v24 upgrades: waterLogs, targetWeightKg, FitInsights scoring/leveling/PR/heatmap, charts & anti-mistap UX', function () {
+    // waterLogs indexing, summarizeDay & backup validation (backward-compatible)
+    var basePayload = {
+      schemaVersion: 1,
+      profileSnapshots: [{ id: 'p1', effectiveDate: '2026-12-01', gender: 'male', age: 26, heightCm: 176, initialWeightKg: 75, targetWeightKg: 70, activityFactor: 1.3, goalMode: 'fat_loss', updatedAt: '2026-12-01T00:00:00Z' }],
+      dietLogs: [], dietCompletions: [], workoutLogs: [], bodyLogs: [], sleepLogs: [],
+      waterLogs: [{ id: 'water-2026-12-10', date: '2026-12-10', ml: 1750, updatedAt: '2026-12-10T18:00:00Z' }]
+    };
+    assertEqual(Calc.validateBackupPayload(basePayload, 1).valid, true, 'backup accepts valid waterLogs and targetWeightKg');
+    var badWater = JSON.parse(JSON.stringify(basePayload));
+    badWater.waterLogs[0].ml = -100;
+    assertEqual(Calc.validateBackupPayload(badWater, 1).valid, false, 'backup rejects negative water ml');
+    var badTargetW = JSON.parse(JSON.stringify(basePayload));
+    badTargetW.profileSnapshots[0].targetWeightKg = 10;
+    assertEqual(Calc.validateBackupPayload(badTargetW, 1).valid, false, 'backup rejects out-of-range targetWeightKg');
+
+    var mergedWater = Calc.mergeTableById(
+      [{ id: 'w-old', date: '2026-12-10', ml: 1000, updatedAt: '2026-12-10T10:00:00Z' }],
+      [{ id: 'w-new', date: '2026-12-10', ml: 2250, updatedAt: '2026-12-10T18:00:00Z' }],
+      'waterLogs'
+    );
+    assertEqual(mergedWater.length, 1, 'waterLogs deduplicates same-date records');
+    assertEqual(mergedWater[0].ml, 2250, 'waterLogs keeps newer ml');
+
+    var idxW = Calc.buildStateIndex(basePayload);
+    assertEqual(idxW.waterByDate['2026-12-10'], 1750, 'buildStateIndex indexes waterByDate');
+    assertEqual(Calc.summarizeDay('2026-12-10', basePayload, idxW).waterMl, 1750, 'summarizeDay returns waterMl');
+
+    if (Insights && Mock) {
+      var demo = Mock.createInitialDemoState();
+      var demoIdx = Calc.buildStateIndex(demo);
+      var scores = Insights.computeDailyScores('2026-12-04', demo, demoIdx);
+      assertEqual(typeof scores.diet.score === 'number' && scores.diet.score > 0, true, 'diet daily score computed');
+      assertEqual(typeof scores.workout.score === 'number' && scores.workout.score > 0, true, 'workout daily score computed');
+      assertEqual(typeof scores.sleep.score === 'number' && scores.sleep.score > 0, true, 'sleep daily score computed');
+      assertEqual(scores.water.ml, 1500, 'sample waterMl loaded for anchor date');
+      assertEqual(scores.water.targetMl >= 1500 && scores.water.targetMl <= 3500, true, 'water target in realistic range');
+
+      var prog = Insights.computeProgression('2026-12-04', demo, demoIdx);
+      assertEqual(prog.level >= 2, true, '12-day demo state achieves Lv.2+ (got Lv.' + prog.level + ')');
+      assertEqual(prog.dailyTasks.length, 6, '6 daily motivation tasks defined');
+      assertEqual(prog.badges.length, 6, '6 achievement badges defined');
+      assertEqual(prog.prList.length >= 3, true, 'PR list collects distinct strength exercises');
+
+      var prHit = Insights.detectNewStrengthPR(
+        { id: 'wo-new-pr', date: '2026-12-04', type: 'strength', name: '杠铃平板卧推', sets: [{ weightKg: 75, reps: 8 }] },
+        demo.workoutLogs
+      );
+      assertEqual(prHit.isPR, true, 'detectNewStrengthPR catches new bench weight PR');
+      var prMiss = Insights.detectNewStrengthPR(
+        { id: 'wo-no-pr', date: '2026-12-04', type: 'strength', name: '杠铃平板卧推', sets: [{ weightKg: 50, reps: 8 }] },
+        demo.workoutLogs
+      );
+      assertEqual(prMiss.isPR, false, 'detectNewStrengthPR ignores lower weight');
+
+      var cap = Insights.computeBodyCapability('2026-12-04', demo, demoIdx, 30);
+      assertEqual(Boolean(cap.bmi && cap.bmi.bmi > 18 && cap.bmi.bmi < 30), true, 'BMI status computed');
+      assertEqual(cap.muscle.list.length, 6, 'muscle heatmap covers all 6 muscle groups');
+      assertEqual(cap.muscle.totalSets > 0, true, 'muscle heatmap counts working sets');
+
+      ['overview', 'diet', 'workout', 'sleep'].forEach(function (sc) {
+        var ins = Insights.generateInsights(sc, '2026-12-04', demo, demoIdx);
+        assertEqual(Boolean(ins.headline && ins.detail && ins.bullets.length >= 3), true, 'insight generated for scope: ' + sc);
+      });
+      assertEqual(Insights.buildAiPromptContext('overview', '2026-12-04', demo, demoIdx).indexOf('FitPulse') !== -1, true, 'AI prompt context built cleanly');
+    }
+
+    if (Charts) {
+      assertEqual(Charts.renderMiniGaugeSvg(88, 'var(--accent-teal)', '').indexOf('88') !== -1, true, 'mini gauge SVG renders score');
+      assertEqual(Charts.renderHeroGaugeSvg(92, '饮食', 'var(--accent-teal)').indexOf('92') !== -1, true, 'hero gauge SVG renders score');
+      assertEqual(Charts.renderWaterBottleSvg(65).indexOf('water-bottle-svg') !== -1, true, 'water bottle SVG renders');
+      assertEqual(Charts.renderMuscleHeatmapSvg({ '胸': { level: 3 } }).indexOf('data-inspect-muscle="胸"') !== -1, true, 'muscle heatmap uses safe data-inspect-muscle');
+      assertEqual(Charts.renderMacroDonutSvg(140, 200, 55).indexOf('donut-svg') !== -1, true, 'macro donut SVG renders');
+    }
+
+    var appSrc = fetchTextSync('../js/app.js');
+    var htmlSrc = fetchTextSync('../index.html');
+    var cssSrc = fetchTextSync('../styles.css');
+    if (appSrc && htmlSrc && cssSrc) {
+      assertEqual(htmlSrc.indexOf('./js/insights.js') !== -1 && htmlSrc.indexOf('id="btnTopLevel"') !== -1, true, 'index.html loads insights.js and top level chip');
+      assertEqual(appSrc.indexOf('function openMuscleDetailSheet(') !== -1 && appSrc.indexOf('data-inspect-muscle') !== -1, true, 'anti-mistap muscle detail inspection wired');
+      assertEqual(appSrc.indexOf('function adjustWaterMl(') !== -1 && appSrc.indexOf("actionLabel: '撤销'") !== -1, true, 'water quick-add includes Undo action');
+      assertEqual(appSrc.indexOf('function openAiProbeSheet(') !== -1 && appSrc.indexOf('function openLevelTasksSheet(') !== -1, true, 'AI probe and Level/Tasks sheets wired');
+      assertEqual(cssSrc.indexOf('.today-sub-tabs') !== -1 && cssSrc.indexOf('.seg-bar-grid') !== -1, true, 'editorial sub-tabs and segmented evaluation bars styled');
+    }
   });
 
   function renderResults() {

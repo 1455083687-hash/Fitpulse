@@ -107,6 +107,15 @@
     var slotW = (w - padX * 2) / 7;
     var barW = 22;
 
+    var maxIdx = -1;
+    var minIdx = -1;
+    dailySummaries.forEach(function (d, idx) {
+      if ((cutoffDate && d.date > cutoffDate) || d.intakeKcal <= 0) return;
+      if (maxIdx === -1 || d.intakeKcal > dailySummaries[maxIdx].intakeKcal) maxIdx = idx;
+      if (minIdx === -1 || d.intakeKcal < dailySummaries[minIdx].intakeKcal) minIdx = idx;
+    });
+    if (minIdx === maxIdx) minIdx = -1;
+
     var bars = dailySummaries.map(function (d, idx) {
       var cx = padX + slotW * idx + slotW / 2;
       var hitX = (padX + slotW * idx).toFixed(1);
@@ -124,8 +133,19 @@
             ? 'var(--accent-rose)'
             : 'var(--accent-teal)';
         var opacity = d.isDietComplete ? '0.92' : '0.55';
+        var valTag = '';
+        if (idx === maxIdx || idx === minIdx) {
+          var pillW = 36;
+          var pillH = 14;
+          var px = Math.max(padX, Math.min(w - padX - pillW, cx - pillW / 2));
+          var py = Math.max(2, by - pillH - 3);
+          valTag = '<rect x="' + px.toFixed(1) + '" y="' + py.toFixed(1) + '" width="' + pillW + '" height="' + pillH + '" rx="4" fill="' + fill + '" />' +
+            '<text x="' + (px + pillW / 2).toFixed(1) + '" y="' + (py + 10.5).toFixed(1) + '" fill="#ffffff" font-size="8.5" font-weight="700" text-anchor="middle" class="chart-pill-text">' + d.intakeKcal + '</text>';
+        } else {
+          valTag = '<text x="' + cx.toFixed(1) + '" y="' + Math.max(11, by - 4).toFixed(1) + '" fill="var(--text-secondary)" font-size="8.5" text-anchor="middle">' + d.intakeKcal + '</text>';
+        }
         inner = '<rect x="' + (cx - barW / 2).toFixed(1) + '" y="' + by.toFixed(1) + '" width="' + barW + '" height="' + bh.toFixed(1) + '" rx="4" fill="' + fill + '" fill-opacity="' + opacity + '" />' +
-          '<text x="' + cx.toFixed(1) + '" y="' + Math.max(11, by - 4).toFixed(1) + '" fill="var(--text-secondary)" font-size="8.5" text-anchor="middle">' + d.intakeKcal + '</text>' +
+          valTag +
           dayLbl;
       }
       return '<g class="chart-hit" data-chart-date="' + d.date + '" role="button" tabindex="0">' +
@@ -311,11 +331,272 @@
     '</svg>';
   }
 
+  function polarPt(cx, cy, r, deg) {
+    var rad = (deg - 90) * Math.PI / 180;
+    return { x: cx + r * Math.cos(rad), y: cy + r * Math.sin(rad) };
+  }
+
+  function arcPathD(cx, cy, r, startDeg, endDeg) {
+    var s = polarPt(cx, cy, r, startDeg);
+    var e = polarPt(cx, cy, r, endDeg);
+    var large = Math.abs(endDeg - startDeg) > 180 ? 1 : 0;
+    return 'M ' + s.x.toFixed(2) + ' ' + s.y.toFixed(2) + ' A ' + r + ' ' + r + ' 0 ' + large + ' 1 ' + e.x.toFixed(2) + ' ' + e.y.toFixed(2);
+  }
+
+  function renderMiniGaugeSvg(score, colorVar, iconSvg) {
+    var hasScore = typeof score === 'number' && !isNaN(score);
+    var pct = hasScore ? Math.max(0, Math.min(100, score)) / 100 : 0;
+    var r = 34;
+    var cx = 44;
+    var cy = 44;
+    var startDeg = -125;
+    var endDeg = 125;
+    var trackD = arcPathD(cx, cy, r, startDeg, endDeg);
+    var fillD = hasScore && pct > 0 ? arcPathD(cx, cy, r, startDeg, startDeg + Math.max(0.03, pct) * (endDeg - startDeg)) : '';
+    return '' +
+      '<svg class="mini-gauge-svg" viewBox="0 0 88 82" aria-hidden="true">' +
+        '<path d="' + trackD + '" fill="none" stroke="var(--track-bg)" stroke-width="5.5" stroke-linecap="round" />' +
+        (fillD ? '<path d="' + fillD + '" fill="none" stroke="' + colorVar + '" stroke-width="5.5" stroke-linecap="round" />' : '') +
+        '<text x="' + cx + '" y="49" text-anchor="middle" class="num" fill="var(--text-primary)" font-size="' + (hasScore ? '22' : '18') + '" font-weight="800">' + (hasScore ? score : '--') + '</text>' +
+        (iconSvg ? '<g transform="translate(36, 61)">' + iconSvg + '</g>' : '') +
+      '</svg>';
+  }
+
+  function renderHeroGaugeSvg(score, label, colorVar) {
+    var hasScore = typeof score === 'number' && !isNaN(score);
+    var pct = hasScore ? Math.max(0, Math.min(100, score)) / 100 : 0;
+    var r = 72;
+    var cx = 96;
+    var cy = 90;
+    var startDeg = -105;
+    var endDeg = 105;
+    var trackD = arcPathD(cx, cy, r, startDeg, endDeg);
+    var fillD = hasScore && pct > 0 ? arcPathD(cx, cy, r, startDeg, startDeg + Math.max(0.03, pct) * (endDeg - startDeg)) : '';
+    var unitX = cx + (hasScore ? (score >= 100 ? 38 : score >= 10 ? 30 : 20) : 24);
+    return '' +
+      '<svg class="hero-gauge-svg" viewBox="0 0 192 114" aria-hidden="true">' +
+        '<path d="' + trackD + '" fill="none" stroke="var(--track-bg)" stroke-width="13" stroke-linecap="butt" />' +
+        (fillD ? '<path d="' + fillD + '" fill="none" stroke="' + colorVar + '" stroke-width="13" stroke-linecap="butt" />' : '') +
+        '<text x="' + cx + '" y="60" text-anchor="middle" fill="' + colorVar + '" font-size="12" font-weight="700">' + label + '</text>' +
+        '<text x="' + cx + '" y="99" text-anchor="middle" class="num" fill="var(--text-primary)" font-size="36" font-weight="800">' + (hasScore ? score : '--') + '</text>' +
+        '<text x="' + unitX + '" y="97" text-anchor="start" fill="var(--text-secondary)" font-size="12" font-weight="600">分</text>' +
+      '</svg>';
+  }
+
+  function renderMacroDonutSvg(proteinG, carbsG, fatG) {
+    var pK = (Number(proteinG) || 0) * 4;
+    var cK = (Number(carbsG) || 0) * 4;
+    var fK = (Number(fatG) || 0) * 9;
+    var total = pK + cK + fK;
+    var r = 34;
+    var c = 2 * Math.PI * r;
+    if (total <= 0) {
+      return '<svg class="donut-svg" viewBox="0 0 92 92" aria-hidden="true">' +
+        '<circle cx="46" cy="46" r="' + r + '" fill="none" stroke="var(--track-bg)" stroke-width="11" />' +
+      '</svg>';
+    }
+    var pLen = (pK / total) * c;
+    var cLen = (cK / total) * c;
+    var fLen = (fK / total) * c;
+    return '' +
+      '<svg class="donut-svg" viewBox="0 0 92 92" aria-hidden="true">' +
+        '<g transform="rotate(-90 46 46)">' +
+          '<circle cx="46" cy="46" r="' + r + '" fill="none" stroke="var(--accent-sky)" stroke-width="11" stroke-dasharray="' + cLen.toFixed(1) + ' ' + c.toFixed(1) + '" stroke-dashoffset="0" />' +
+          '<circle cx="46" cy="46" r="' + r + '" fill="none" stroke="var(--accent-teal)" stroke-width="11" stroke-dasharray="' + pLen.toFixed(1) + ' ' + c.toFixed(1) + '" stroke-dashoffset="' + (-cLen).toFixed(1) + '" />' +
+          '<circle cx="46" cy="46" r="' + r + '" fill="none" stroke="var(--accent-amber)" stroke-width="11" stroke-dasharray="' + fLen.toFixed(1) + ' ' + c.toFixed(1) + '" stroke-dashoffset="' + (-(cLen + pLen)).toFixed(1) + '" />' +
+        '</g>' +
+      '</svg>';
+  }
+
+  function renderWaterBottleSvg(pct) {
+    var p = Math.max(0, Math.min(100, Number(pct) || 0));
+    var bodyTop = 18;
+    var bodyH = 54;
+    var fillH = (p / 100) * bodyH;
+    var fillY = bodyTop + bodyH - fillH;
+    return '' +
+      '<svg class="water-bottle-svg" viewBox="0 0 54 78" aria-hidden="true">' +
+        '<defs><clipPath id="fpBottleClip"><rect x="9" y="18" width="36" height="54" rx="9" /></clipPath></defs>' +
+        '<rect x="19" y="5" width="16" height="7" rx="2.5" fill="var(--text-muted)" opacity="0.55" />' +
+        '<rect x="16" y="12" width="22" height="6" rx="2" fill="var(--track-bg)" />' +
+        '<rect x="9" y="18" width="36" height="54" rx="9" fill="var(--bg-elevated)" stroke="var(--border-strong)" stroke-width="1.4" />' +
+        '<g clip-path="url(#fpBottleClip)">' +
+          (fillH > 0 ? '<rect x="9" y="' + fillY.toFixed(1) + '" width="36" height="' + (fillH + 2).toFixed(1) + '" fill="var(--accent-sky)" opacity="0.78" />' : '') +
+          (fillH > 4 ? '<path d="M 9 ' + fillY.toFixed(1) + ' Q 18 ' + (fillY - 3).toFixed(1) + ', 27 ' + fillY.toFixed(1) + ' T 45 ' + fillY.toFixed(1) + ' L 45 ' + (fillY + 5).toFixed(1) + ' L 9 ' + (fillY + 5).toFixed(1) + ' Z" fill="var(--accent-sky)" opacity="0.95" />' : '') +
+        '</g>' +
+        '<line x1="15" y1="30" x2="15" y2="62" stroke="#ffffff" stroke-width="2" stroke-linecap="round" opacity="0.4" />' +
+      '</svg>';
+  }
+
+  function renderMuscleHeatmapSvg(groupsMap) {
+    function lvlColor(gName) {
+      var lv = (groupsMap && groupsMap[gName] && groupsMap[gName].level) || 0;
+      if (lv === 3) return 'var(--muscle-3)';
+      if (lv === 2) return 'var(--muscle-2)';
+      if (lv === 1) return 'var(--muscle-1)';
+      return 'var(--muscle-0)';
+    }
+    var cChest = lvlColor('胸');
+    var cBack = lvlColor('背');
+    var cLegs = lvlColor('腿');
+    var cShoulders = lvlColor('肩');
+    var cArms = lvlColor('手臂');
+    var cCore = lvlColor('核心');
+    return '' +
+      '<svg class="muscle-map-svg" viewBox="0 0 300 205" role="img" aria-label="人体前后肌群热力图">' +
+        '<g transform="translate(18, 6)">' +
+          '<text x="60" y="196" text-anchor="middle" fill="var(--text-muted)" font-size="10" font-weight="600">正面</text>' +
+          '<circle cx="60" cy="18" r="11" fill="var(--body-base)" />' +
+          '<rect x="55" y="28" width="10" height="7" rx="3" fill="var(--body-base)" />' +
+          '<path d="M 38 38 Q 60 33 82 38 L 78 92 Q 60 98 42 92 Z" fill="var(--body-base)" />' +
+          '<ellipse cx="34" cy="45" rx="9" ry="7.5" fill="' + cShoulders + '" class="m-zone" data-inspect-muscle="肩" />' +
+          '<ellipse cx="86" cy="45" rx="9" ry="7.5" fill="' + cShoulders + '" class="m-zone" data-inspect-muscle="肩" />' +
+          '<path d="M 41 42 Q 50 40 59 44 L 58 60 Q 48 62 40 56 Z" fill="' + cChest + '" class="m-zone" data-inspect-muscle="胸" />' +
+          '<path d="M 79 42 Q 70 40 61 44 L 62 60 Q 72 62 80 56 Z" fill="' + cChest + '" class="m-zone" data-inspect-muscle="胸" />' +
+          '<rect x="48" y="63" width="24" height="28" rx="6" fill="' + cCore + '" class="m-zone" data-inspect-muscle="核心" />' +
+          '<line x1="60" y1="64" x2="60" y2="90" stroke="var(--bg-card)" stroke-width="1.2" opacity="0.7" />' +
+          '<line x1="49" y1="72" x2="71" y2="72" stroke="var(--bg-card)" stroke-width="1" opacity="0.7" />' +
+          '<line x1="49" y1="81" x2="71" y2="81" stroke="var(--bg-card)" stroke-width="1" opacity="0.7" />' +
+          '<path d="M 27 52 L 36 52 L 33 98 L 23 96 Z" fill="' + cArms + '" class="m-zone" data-inspect-muscle="手臂" />' +
+          '<path d="M 93 52 L 84 52 L 87 98 L 97 96 Z" fill="' + cArms + '" class="m-zone" data-inspect-muscle="手臂" />' +
+          '<path d="M 42 96 L 58 96 L 56 144 L 44 144 Z" fill="' + cLegs + '" class="m-zone" data-inspect-muscle="腿" />' +
+          '<path d="M 78 96 L 62 96 L 64 144 L 76 144 Z" fill="' + cLegs + '" class="m-zone" data-inspect-muscle="腿" />' +
+          '<path d="M 45 147 L 55 147 L 54 180 L 46 180 Z" fill="' + cLegs + '" opacity="0.82" class="m-zone" data-inspect-muscle="腿" />' +
+          '<path d="M 75 147 L 65 147 L 66 180 L 74 180 Z" fill="' + cLegs + '" opacity="0.82" class="m-zone" data-inspect-muscle="腿" />' +
+        '</g>' +
+        '<g transform="translate(162, 6)">' +
+          '<text x="60" y="196" text-anchor="middle" fill="var(--text-muted)" font-size="10" font-weight="600">背面</text>' +
+          '<circle cx="60" cy="18" r="11" fill="var(--body-base)" />' +
+          '<rect x="55" y="28" width="10" height="7" rx="3" fill="var(--body-base)" />' +
+          '<path d="M 38 38 Q 60 33 82 38 L 78 92 Q 60 98 42 92 Z" fill="var(--body-base)" />' +
+          '<ellipse cx="34" cy="45" rx="9" ry="7.5" fill="' + cShoulders + '" class="m-zone" data-inspect-muscle="肩" />' +
+          '<ellipse cx="86" cy="45" rx="9" ry="7.5" fill="' + cShoulders + '" class="m-zone" data-inspect-muscle="肩" />' +
+          '<path d="M 46 37 L 74 37 L 80 56 L 73 84 L 60 88 L 47 84 L 40 56 Z" fill="' + cBack + '" class="m-zone" data-inspect-muscle="背" />' +
+          '<line x1="60" y1="39" x2="60" y2="86" stroke="var(--bg-card)" stroke-width="1.3" opacity="0.65" />' +
+          '<path d="M 27 52 L 36 52 L 33 98 L 23 96 Z" fill="' + cArms + '" class="m-zone" data-inspect-muscle="手臂" />' +
+          '<path d="M 93 52 L 84 52 L 87 98 L 97 96 Z" fill="' + cArms + '" class="m-zone" data-inspect-muscle="手臂" />' +
+          '<path d="M 42 92 Q 51 89 59 95 L 58 109 Q 48 112 42 106 Z" fill="' + cLegs + '" class="m-zone" data-inspect-muscle="腿" />' +
+          '<path d="M 78 92 Q 69 89 61 95 L 62 109 Q 72 112 78 106 Z" fill="' + cLegs + '" class="m-zone" data-inspect-muscle="腿" />' +
+          '<path d="M 43 111 L 57 111 L 55 144 L 45 144 Z" fill="' + cLegs + '" class="m-zone" data-inspect-muscle="腿" />' +
+          '<path d="M 77 111 L 63 111 L 65 144 L 75 144 Z" fill="' + cLegs + '" class="m-zone" data-inspect-muscle="腿" />' +
+          '<path d="M 45 147 L 55 147 L 54 180 L 46 180 Z" fill="' + cLegs + '" opacity="0.82" class="m-zone" data-inspect-muscle="腿" />' +
+          '<path d="M 75 147 L 65 147 L 66 180 L 74 180 Z" fill="' + cLegs + '" opacity="0.82" class="m-zone" data-inspect-muscle="腿" />' +
+        '</g>' +
+      '</svg>';
+  }
+
+  function renderWeightEditorialSvg(points, targetKg) {
+    if (!points || points.length === 0) {
+      return '<div class="empty-state">记录体重后即可展示趋势折线</div>';
+    }
+    var w = 360;
+    var h = 148;
+    var padL = 34;
+    var padR = 26;
+    var topY = 22;
+    var botY = 122;
+
+    var vals = points.map(function (p) { return p.weightKg; });
+    var rawMin = Math.min.apply(null, vals);
+    var rawMax = Math.max.apply(null, vals);
+    var hasTarget = typeof targetKg === 'number' && Number.isFinite(targetKg) && targetKg >= 25 && targetKg <= 250;
+    var refMin = hasTarget ? Math.min(rawMin, targetKg) : rawMin;
+    var refMax = hasTarget ? Math.max(rawMax, targetKg) : rawMax;
+    var pad = Math.max(0.8, (refMax - refMin) * 0.25);
+    var minYVal = Math.floor((refMin - pad) * 10) / 10;
+    var maxYVal = Math.ceil((refMax + pad) * 10) / 10;
+    var span = Math.max(1.2, maxYVal - minYVal);
+
+    function yAt(v) { return botY - ((v - minYVal) / span) * (botY - topY); }
+    function xAt(i) {
+      if (points.length === 1) return (padL + (w - padR)) / 2;
+      return padL + (i / (points.length - 1)) * (w - padL - padR);
+    }
+
+    var minIdx = 0;
+    var maxIdx = 0;
+    for (var i = 1; i < points.length; i++) {
+      if (points[i].weightKg <= points[minIdx].weightKg) minIdx = i;
+      if (points[i].weightKg >= points[maxIdx].weightKg) maxIdx = i;
+    }
+
+    var gridHtml = [maxYVal, Math.round(((maxYVal + minYVal) / 2) * 10) / 10, minYVal].map(function (gv) {
+      var gy = yAt(gv).toFixed(1);
+      return '<line x1="' + padL + '" y1="' + gy + '" x2="' + (w - padR) + '" y2="' + gy + '" stroke="var(--border-subtle)" stroke-width="1" />' +
+        '<text x="' + (padL - 6) + '" y="' + (Number(gy) + 3.5).toFixed(1) + '" text-anchor="end" fill="var(--text-muted)" font-size="9.5" class="num">' + gv.toFixed(0) + '</text>';
+    }).join('');
+
+    var targetHtml = '';
+    if (hasTarget && targetKg >= minYVal && targetKg <= maxYVal) {
+      var ty = yAt(targetKg).toFixed(1);
+      targetHtml = '<line x1="' + padL + '" y1="' + ty + '" x2="' + (w - padR) + '" y2="' + ty + '" stroke="var(--accent-teal)" stroke-width="1.2" stroke-dasharray="3 3" opacity="0.65" />' +
+        '<text x="' + (padL + 2) + '" y="' + (Number(ty) - 4).toFixed(1) + '" fill="var(--accent-teal)" font-size="9" font-weight="600" class="num">目标 ' + targetKg + '</text>';
+    }
+
+    var lineD = points.map(function (p, idx) {
+      return (idx === 0 ? 'M ' : 'L ') + xAt(idx).toFixed(1) + ' ' + yAt(p.weightKg).toFixed(1);
+    }).join(' ');
+    var areaD = points.length >= 2
+      ? lineD + ' L ' + xAt(points.length - 1).toFixed(1) + ' ' + botY + ' L ' + xAt(0).toFixed(1) + ' ' + botY + ' Z'
+      : '';
+
+    function renderPill(idx, tagLabel, isBelow) {
+      var px = xAt(idx);
+      var py = yAt(points[idx].weightKg);
+      var boxW = 42;
+      var boxH = 26;
+      var bx = Math.max(padL, Math.min(w - padR - boxW, px - boxW / 2));
+      var by = isBelow ? Math.min(botY - boxH - 2, py + 7) : Math.max(2, py - boxH - 7);
+      return '<g>' +
+        '<rect x="' + bx.toFixed(1) + '" y="' + by.toFixed(1) + '" width="' + boxW + '" height="' + boxH + '" rx="5" fill="var(--accent-teal)" />' +
+        '<text x="' + (bx + boxW / 2).toFixed(1) + '" y="' + (by + 10.5).toFixed(1) + '" text-anchor="middle" fill="#ffffff" font-size="8.5" font-weight="600" class="chart-pill-text">' + tagLabel + '</text>' +
+        '<text x="' + (bx + boxW / 2).toFixed(1) + '" y="' + (by + 21.5).toFixed(1) + '" text-anchor="middle" fill="#ffffff" font-size="9.5" font-weight="700" class="num chart-pill-text">' + points[idx].weightKg.toFixed(1) + '</text>' +
+      '</g>';
+    }
+
+    var pillsHtml = points.length >= 2 && minIdx !== maxIdx
+      ? renderPill(minIdx, '最小', true) + renderPill(maxIdx, '最大', false)
+      : renderPill(points.length - 1, '最新', false);
+
+    var dotsHtml = points.map(function (p, idx) {
+      var isKey = idx === minIdx || idx === maxIdx || idx === points.length - 1;
+      return '<g class="chart-hit" data-chart-date="' + p.date + '" role="button" tabindex="0">' +
+        '<circle cx="' + xAt(idx).toFixed(1) + '" cy="' + yAt(p.weightKg).toFixed(1) + '" r="10" fill="transparent" />' +
+        '<circle cx="' + xAt(idx).toFixed(1) + '" cy="' + yAt(p.weightKg).toFixed(1) + '" r="' + (isKey ? 3.5 : 2.3) + '" fill="var(--bg-card)" stroke="var(--accent-teal)" stroke-width="' + (isKey ? 2.2 : 1.5) + '" />' +
+      '</g>';
+    }).join('');
+
+    var firstDate = points[0].date.slice(5).replace('-', '/');
+    var lastDate = points[points.length - 1].date.slice(5).replace('-', '/');
+    var midDate = points.length >= 3 ? points[Math.floor(points.length / 2)].date.slice(5).replace('-', '/') : '';
+    var xAxisHtml = '<text x="' + padL + '" y="142" text-anchor="start" fill="var(--text-muted)" font-size="9.5" class="num">' + firstDate + '</text>' +
+      (midDate ? '<text x="' + ((padL + w - padR) / 2).toFixed(1) + '" y="142" text-anchor="middle" fill="var(--text-muted)" font-size="9.5" class="num">' + midDate + '</text>' : '') +
+      '<text x="' + (w - padR) + '" y="142" text-anchor="end" fill="var(--text-muted)" font-size="9.5" class="num">' + lastDate + '</text>';
+
+    return '' +
+      '<svg class="chart-svg editorial-chart-svg" viewBox="0 0 ' + w + ' ' + h + '" role="img" aria-label="体重趋势折线图">' +
+        '<defs><linearGradient id="fpWtEdGrad" x1="0" y1="0" x2="0" y2="1">' +
+          '<stop offset="0%" stop-color="var(--accent-teal)" stop-opacity="0.18" />' +
+          '<stop offset="100%" stop-color="var(--accent-teal)" stop-opacity="0" />' +
+        '</linearGradient></defs>' +
+        gridHtml + targetHtml +
+        (areaD ? '<path d="' + areaD + '" fill="url(#fpWtEdGrad)" />' : '') +
+        (points.length >= 2 ? '<path d="' + lineD + '" fill="none" stroke="var(--accent-teal)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />' : '') +
+        dotsHtml + pillsHtml + xAxisHtml +
+      '</svg>';
+  }
+
   return {
     renderWorkoutMiniBarsSvg: renderWorkoutMiniBarsSvg,
     renderWeightSparklineSvg: renderWeightSparklineSvg,
     renderCalorieSvg: renderCalorieSvg,
     renderWeightTrendSvg: renderWeightTrendSvg,
-    renderExerciseProgressSvg: renderExerciseProgressSvg
+    renderExerciseProgressSvg: renderExerciseProgressSvg,
+    renderMiniGaugeSvg: renderMiniGaugeSvg,
+    renderHeroGaugeSvg: renderHeroGaugeSvg,
+    renderMacroDonutSvg: renderMacroDonutSvg,
+    renderWaterBottleSvg: renderWaterBottleSvg,
+    renderMuscleHeatmapSvg: renderMuscleHeatmapSvg,
+    renderWeightEditorialSvg: renderWeightEditorialSvg
   };
 });

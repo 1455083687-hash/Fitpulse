@@ -486,6 +486,7 @@
     var sleepByDate = {};
     var bodyByDate = {};
     var completionByDate = {};
+    var waterByDate = {};
     var loggedDates = {};
 
     if (!state) {
@@ -495,6 +496,7 @@
         sleepByDate: sleepByDate,
         bodyByDate: bodyByDate,
         completionByDate: completionByDate,
+        waterByDate: waterByDate,
         loggedDates: loggedDates
       };
     }
@@ -547,12 +549,31 @@
       }
     }
 
+    var waterLogs = state.waterLogs || [];
+    var waterLatestByDate = {};
+    for (var wi = 0; wi < waterLogs.length; wi++) {
+      var wl = waterLogs[wi];
+      if (!wl || !wl.date) continue;
+      var prevW = waterLatestByDate[wl.date];
+      if (!prevW || (wl.updatedAt || '') > (prevW.updatedAt || '')) {
+        waterLatestByDate[wl.date] = wl;
+      }
+    }
+    Object.keys(waterLatestByDate).forEach(function (dk) {
+      var mlVal = Number(waterLatestByDate[dk].ml) || 0;
+      if (mlVal > 0) {
+        waterByDate[dk] = round0(mlVal);
+        loggedDates[dk] = true;
+      }
+    });
+
     return {
       dietByDate: dietByDate,
       workoutByDate: workoutByDate,
       sleepByDate: sleepByDate,
       bodyByDate: bodyByDate,
       completionByDate: completionByDate,
+      waterByDate: waterByDate,
       loggedDates: loggedDates
     };
   }
@@ -604,6 +625,10 @@
     }
 
     var dayBody = index ? (index.bodyByDate[dateStr] || null) : pickLatestForDate(state.bodyLogs, 'date', dateStr);
+    var dayWaterRec = !index ? pickLatestForDate(state.waterLogs || [], 'date', dateStr) : null;
+    var waterMl = index
+      ? (index.waterByDate && index.waterByDate[dateStr] ? index.waterByDate[dateStr] : 0)
+      : (dayWaterRec && Number(dayWaterRec.ml) > 0 ? round0(Number(dayWaterRec.ml)) : 0);
 
     return {
       date: dateStr,
@@ -623,7 +648,8 @@
       netBalanceKcal: netBalanceKcal,
       totalSleepMin: totalSleepMin,
       mainSleep: mainSleep,
-      bodyLog: dayBody
+      bodyLog: dayBody,
+      waterMl: waterMl
     };
   }
 
@@ -794,6 +820,10 @@
       var pr = payload.profileSnapshots[p];
       if (!isValidDateStr(pr.effectiveDate) || !validGoals[pr.goalMode] || !validateProfileInputs(pr).valid) {
         return { valid: false, error: 'profileSnapshots 存在非法字段或超范围数值。' };
+      }
+      if (pr.targetWeightKg !== undefined && pr.targetWeightKg !== null &&
+          (!isNonNegNumber(pr.targetWeightKg) || pr.targetWeightKg < 25 || pr.targetWeightKg > 250)) {
+        return { valid: false, error: 'profileSnapshots.targetWeightKg 需在 25 ~ 250 kg 之间。' };
       }
     }
 
@@ -968,6 +998,19 @@
       }
     }
 
+    if (payload.waterLogs !== undefined) {
+      if (!Array.isArray(payload.waterLogs)) {
+        return { valid: false, error: 'waterLogs 必须为数组。' };
+      }
+      for (var wli = 0; wli < payload.waterLogs.length; wli++) {
+        var wr = payload.waterLogs[wli];
+        if (!wr || !isSafeId(wr.id) || typeof wr.updatedAt !== 'string' || !wr.updatedAt ||
+            !isValidDateStr(wr.date) || !isNonNegNumber(wr.ml) || wr.ml > 10000) {
+          return { valid: false, error: 'waterLogs 存在非法日期或饮水量。' };
+        }
+      }
+    }
+
     if (payload.lastBackupAt !== undefined && payload.lastBackupAt !== null && typeof payload.lastBackupAt !== 'string') {
       return { valid: false, error: 'lastBackupAt 字段格式无效。' };
     }
@@ -1002,7 +1045,7 @@
     }
     var merged = Object.keys(map).map(function (k) { return map[k]; });
 
-    var uniqueDateField = storeName === 'bodyLogs' || storeName === 'dietCompletions'
+    var uniqueDateField = storeName === 'bodyLogs' || storeName === 'dietCompletions' || storeName === 'waterLogs'
       ? 'date'
       : storeName === 'profileSnapshots'
         ? 'effectiveDate'
