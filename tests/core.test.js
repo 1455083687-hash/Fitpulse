@@ -570,7 +570,7 @@
     assertEqual(htmlSrc.indexOf('id="sheetDragHandle"') !== -1, true, 'sheet grabber in html');
     assertEqual(htmlSrc.indexOf('离线 PWA') === -1, true, 'PWA badge removed');
     if (swSrc !== null) {
-      assertEqual(swSrc.indexOf("'fitpulse-v1-shell-22'") !== -1, true, 'sw cache bumped to shell-22');
+      assertEqual(swSrc.indexOf("'fitpulse-v1-shell-23'") !== -1, true, 'sw cache bumped to shell-23');
       assertEqual(swSrc.indexOf("'./js/charts.js'") !== -1 && swSrc.indexOf("'./js/timer.js'") !== -1, true, 'sw caches charts.js and timer.js');
     }
 
@@ -621,8 +621,8 @@
     assertEqual(htmlBodyBlock.indexOf('overflow: hidden') === -1, true, 'html, body must not clip overflow');
     assertEqual(htmlBodyBlock.indexOf('overscroll-behavior: none;') !== -1, true, 'prevents overscroll chain');
 
-    assertEqual(cssSrc.indexOf('padding: 14px 16px calc(96px + env(safe-area-inset-bottom, 0px));') !== -1, true, 'main-content clears dock + home indicator');
-    assertEqual(cssSrc.indexOf('scroll-padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));') !== -1, true, 'scroll-padding clears floating dock');
+    assertEqual(cssSrc.indexOf('padding: 14px 16px calc(150px + env(safe-area-inset-bottom, 0px));') !== -1, true, 'main-content clears dock + FAB + home indicator');
+    assertEqual(cssSrc.indexOf('scroll-padding-bottom: calc(150px + env(safe-area-inset-bottom, 0px));') !== -1, true, 'scroll-padding clears floating dock + FAB');
     assertEqual(cssSrc.indexOf('.main-content::-webkit-scrollbar') !== -1, true, 'hides main web scrollbar');
     assertEqual(cssSrc.indexOf('.sheet-body::-webkit-scrollbar') !== -1, true, 'hides sheet web scrollbar');
 
@@ -753,7 +753,7 @@
     assertEqual(htmlSrc.indexOf('id="mainView" aria-live="polite"') === -1, true, 'removed overly broad aria-live on mainView');
     assertEqual(htmlSrc.indexOf('id="appSheet" aria-labelledby="sheetTitle"') !== -1, true, 'dialog named with aria-labelledby');
     assertEqual(cssSrc.indexOf('transition-behavior: allow-discrete;') !== -1, true, 'toast animates top-layer with allow-discrete');
-    assertEqual(cssSrc.indexOf('dialog.sheet:modal') !== -1 && cssSrc.indexOf('overflow: hidden;\n  overscroll-behavior: contain;') !== -1, true, 'dialog modal and backdrop contain scroll');
+    assertEqual(cssSrc.indexOf('dialog.sheet:modal') !== -1 && /overflow:\s*hidden;\r?\n\s*overscroll-behavior:\s*contain;/.test(cssSrc), true, 'dialog modal and backdrop contain scroll');
 
     // No browser window.confirm() remaining; native bottom-sheet confirm & undo delete wired
     assertEqual(appSrc.indexOf('window.confirm(') === -1, true, 'no browser window.confirm() remaining');
@@ -870,6 +870,65 @@
       var found = Cat.BUILTIN_FOODS.find(function (f) { return f.id === fid; });
       assertEqual(Boolean(found), true, 'requested food exists: ' + fid);
     });
+  });
+
+  // 31. v23 layout, typography, touch-target & functional bug-fix regressions
+  test('v23 upgrades: ACTIVITY_LEVELS copy, cardio edit reachability, main-sleep tile, cycle dateNav hide, and layout CSS rules', function () {
+    // Pure logic: ACTIVITY_LEVELS descriptions must not embed parenthetical （不含训练）
+    assertEqual(Array.isArray(Calc.ACTIVITY_LEVELS) && Calc.ACTIVITY_LEVELS.length === 4, true, '4 activity levels defined');
+    Calc.ACTIVITY_LEVELS.forEach(function (a) {
+      assertEqual(String(a.desc).indexOf('不含训练') === -1, true, 'activity desc avoids duplicate 不含训练: ' + a.value);
+      assertEqual(String(a.desc).indexOf('（') === -1 && String(a.desc).indexOf('）') === -1, true, 'activity desc has no nested parens: ' + a.value);
+    });
+
+    // Main-sleep-only vs totalSleepMin distinction (Today tile uses mainSleep only)
+    var dayWithNap = Calc.summarizeDay('2026-12-10', {
+      profileSnapshots: [{ id: 'p1', effectiveDate: '2026-12-01', gender: 'male', age: 26, heightCm: 176, initialWeightKg: 75, activityFactor: 1.3, goalMode: 'fat_loss', updatedAt: '2026-12-01T00:00:00Z' }],
+      dietLogs: [], dietCompletions: [], workoutLogs: [], bodyLogs: [],
+      sleepLogs: [
+        { id: 's-main', date: '2026-12-10', bedDate: '2026-12-09', wakeDate: '2026-12-10', bedTime: '23:25', wakeTime: '07:05', isMain: true, quality: 4, updatedAt: '2026-12-10T07:10:00Z' },
+        { id: 's-nap', date: '2026-12-10', bedDate: '2026-12-10', wakeDate: '2026-12-10', bedTime: '13:00', wakeTime: '13:45', isMain: false, quality: 4, updatedAt: '2026-12-10T14:00:00Z' }
+      ]
+    });
+    assertEqual(dayWithNap.totalSleepMin, 505, 'totalSleepMin still sums main (460) + nap (45)');
+    var mainOnlyMin = Calc.calculateSleepDurationMin(dayWithNap.mainSleep.bedTime, dayWithNap.mainSleep.wakeTime, dayWithNap.mainSleep.bedDate, dayWithNap.mainSleep.wakeDate);
+    assertEqual(mainOnlyMin, 460, 'mainSleep duration excludes 45m nap');
+
+    var appSrc = fetchTextSync('../js/app.js');
+    var cssSrc = fetchTextSync('../styles.css');
+    var htmlSrc = fetchTextSync('../index.html');
+    if (appSrc === null || cssSrc === null || htmlSrc === null) return;
+
+    // Demo files must never be loaded by formal index.html
+    assertEqual(htmlSrc.indexOf('demo-driver.js') === -1 && htmlSrc.indexOf('improved.css') === -1 && htmlSrc.indexOf('demo.css') === -1, true, 'index.html loads no demo files');
+
+    // Cardio edit & new cardio preview reachability (no early return unsubRest before updateCardioModeUI)
+    var idxUpdateStrength = appSrc.indexOf('updateStrengthPreview();');
+    var idxUpdateCardio = appSrc.indexOf('updateCardioModeUI();', idxUpdateStrength);
+    var idxCardioEdit = appSrc.indexOf("if (isEditing && editingWorkout.type === 'cardio')", idxUpdateCardio);
+    var idxReturnUnsub = appSrc.indexOf('return unsubRest;', idxUpdateStrength);
+    assertEqual(idxUpdateStrength !== -1 && idxUpdateCardio !== -1 && idxCardioEdit !== -1 && idxReturnUnsub !== -1, true, 'workout sheet init markers present');
+    assertEqual(idxReturnUnsub > idxCardioEdit, true, 'return unsubRest comes after cardio edit init');
+
+    // Cycle tab hides top dateNavBar, Today uses mainSleepMin + spaced arrow, and copy updates
+    assertEqual(appSrc.indexOf("dateNavBar.style.display = ui.tab === 'cycle' ? 'none' : 'flex';") !== -1, true, 'cycle tab hides dateNavBar');
+    assertEqual(appSrc.indexOf('formatDuration(mainSleepMin)') !== -1, true, 'Today sleep tile displays mainSleepMin');
+    assertEqual(appSrc.indexOf("escapeHtml(summary.mainSleep.bedTime) + ' → ' + escapeHtml(summary.mainSleep.wakeTime)") !== -1, true, 'Today sleep arrow has spaces');
+    assertEqual(appSrc.indexOf("a.desc + '，不含训练）</option>'") !== -1, true, 'activity option appends ，不含训练');
+    assertEqual(appSrc.indexOf('快捷模板 · 点击带入') !== -1, true, 'concise template title');
+    assertEqual(appSrc.indexOf('参考体脂：<strong>') !== -1, true, 'concise body-fat heading');
+    assertEqual(appSrc.indexOf('class="ws-sets-header"') !== -1 && appSrc.indexOf('class="set-col-labels"') !== -1, true, 'workout set header and column labels present');
+    assertEqual(appSrc.indexOf('class="mini-sub-line"') !== -1, true, 'cycle cumulative net kcal uses mini-sub-line');
+
+    // CSS typography, contrast, touch-target, chart readability, file input & scrollbar rules
+    assertEqual(cssSrc.indexOf('--text-muted: #7c8ba1;') !== -1, true, 'dark --text-muted improved');
+    assertEqual(cssSrc.indexOf('--text-muted: #667085;') !== -1, true, 'light --text-muted improved');
+    assertEqual(cssSrc.indexOf('font-family: inherit;') !== -1, true, 'form controls inherit font-family');
+    assertEqual(cssSrc.indexOf('@media (max-width: 380px)') !== -1, true, '380px macro stacking breakpoint present');
+    assertEqual(cssSrc.indexOf('.chart-svg text[font-size="8.5"]') !== -1, true, 'SVG chart label readability rules present');
+    assertEqual(cssSrc.indexOf('::file-selector-button') !== -1, true, 'native file input button styled');
+    assertEqual(cssSrc.indexOf('.set-col-labels') !== -1 && cssSrc.indexOf('.ws-sets-header') !== -1, true, 'workout set header CSS merged');
+    assertEqual(cssSrc.indexOf('.food-pick-list::-webkit-scrollbar') !== -1, true, 'food-pick-list scrollbar hidden');
   });
 
   function renderResults() {

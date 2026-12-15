@@ -14,7 +14,7 @@
 
   --text-primary: #e8edf5;
   --text-secondary: #94a3b8;
-  --text-muted: #64748b;
+  --text-muted: #7c8ba1;
 
   --accent-teal: #2dd4bf;
   --accent-teal-soft: rgba(45, 212, 191, 0.14);
@@ -64,7 +64,7 @@
 
   --text-primary: #111827;
   --text-secondary: #52606d;
-  --text-muted: #8b98a5;
+  --text-muted: #667085;
 
   --accent-teal: #10b981;
   --accent-teal-soft: rgba(16, 185, 129, 0.12);
@@ -116,6 +116,13 @@ body {
   -webkit-touch-callout: none;
   touch-action: manipulation;
   overscroll-behavior: none;
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
 }
 
 input,
@@ -270,6 +277,7 @@ svg {
 }
 
 .theme-toggle-btn {
+  position: relative;
   width: 32px;
   height: 32px;
   border-radius: 50%;
@@ -282,6 +290,13 @@ svg {
   font-size: 14px;
   box-shadow: var(--card-shadow);
   transition: transform 0.15s ease, background-color 0.18s ease, color 0.18s ease;
+}
+
+.theme-toggle-btn::before {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
 }
 
 .theme-toggle-btn:hover {
@@ -334,6 +349,7 @@ svg {
 }
 
 .date-nav button {
+  position: relative;
   background: transparent;
   border: none;
   color: var(--text-secondary);
@@ -346,6 +362,13 @@ svg {
   font-size: 14px;
 }
 
+.date-nav button::before {
+  content: "";
+  position: absolute;
+  inset: -5px;
+  border-radius: 50%;
+}
+
 .date-nav button:hover {
   background: var(--bg-elevated);
   color: var(--text-primary);
@@ -355,6 +378,7 @@ svg {
   position: relative;
   display: inline-flex;
   align-items: center;
+  align-self: stretch;
   cursor: pointer;
 }
 
@@ -372,6 +396,9 @@ svg {
 }
 
 .date-label {
+  display: inline-flex;
+  align-items: center;
+  height: 100%;
   font-size: 12px;
   font-weight: 500;
   color: var(--text-primary);
@@ -381,9 +408,9 @@ svg {
 
 .date-nav button.date-today-btn {
   width: auto;
-  height: 22px;
+  height: 26px;
   border-radius: 999px;
-  padding: 0 8px;
+  padding: 0 9px;
   font-size: 11px;
   font-weight: 600;
   background: var(--accent-teal-soft);
@@ -399,10 +426,10 @@ svg {
   -webkit-overflow-scrolling: touch;
   touch-action: pan-y;
   overscroll-behavior: contain;
-  scroll-padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+  scroll-padding-bottom: calc(150px + env(safe-area-inset-bottom, 0px));
   scrollbar-width: none;
   -ms-overflow-style: none;
-  padding: 14px 16px calc(96px + env(safe-area-inset-bottom, 0px));
+  padding: 14px 16px calc(150px + env(safe-area-inset-bottom, 0px));
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -448,7 +475,18 @@ svg {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  flex-wrap: wrap;
+  row-gap: 8px;
   margin-bottom: 10px;
+}
+
+.card-header > .row-gap {
+  margin-left: auto;
+  justify-content: flex-end;
+}
+
+.card-header .card-title {
+  white-space: nowrap;
 }
 
 .card-title {
@@ -461,6 +499,7 @@ svg {
 .card-subtitle {
   font-size: 12px;
   color: var(--text-secondary);
+  text-wrap: pretty;
 }
 
 /* Badges & Pills */
@@ -610,7 +649,7 @@ svg {
 .hero-macro-row {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 12px;
+  gap: 10px;
 }
 
 .hero-macro-col {
@@ -623,18 +662,30 @@ svg {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 4px;
+  flex-wrap: wrap;
+  row-gap: 2px;
+  column-gap: 4px;
 }
 
 .hero-macro-name {
   font-size: 12px;
   font-weight: 600;
   color: var(--text-primary);
+  white-space: nowrap;
 }
 
 .hero-macro-num {
   font-size: 11px;
   color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+@media (max-width: 380px) {
+  .hero-macro-top {
+    flex-direction: column;
+    align-items: flex-start;
+    row-gap: 1px;
+  }
 }
 
 .hero-macro-track {
@@ -836,6 +887,7 @@ svg {
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  min-height: 36px;
   background: var(--bg-elevated);
   border: 1px solid var(--border-strong);
   color: var(--text-primary);
@@ -911,10 +963,17 @@ svg {
   font-size: 11px;
   color: var(--text-muted);
   margin-top: 4px;
+  text-wrap: pretty;
+}
+
+.mini-sub-line {
+  display: block;
+  white-space: nowrap;
 }
 
 /* Buttons */
 .btn {
+  min-height: 40px;
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
   padding: 9px 14px;
@@ -951,8 +1010,16 @@ svg {
 }
 
 .btn-sm {
-  padding: 6px 10px;
+  position: relative;
+  min-height: 34px;
+  padding: 7px 10px;
   font-size: 12px;
+}
+
+.btn-sm::after {
+  content: "";
+  position: absolute;
+  inset: -4px -2px;
 }
 
 .btn-block {
@@ -960,6 +1027,7 @@ svg {
 }
 
 .icon-del {
+  position: relative;
   background: transparent;
   border: none;
   color: var(--text-muted);
@@ -967,6 +1035,12 @@ svg {
   padding: 4px 6px;
   border-radius: 6px;
   font-size: 12px;
+}
+
+.icon-del::before {
+  content: "";
+  position: absolute;
+  inset: -5px;
 }
 
 .icon-del:hover {
@@ -1010,6 +1084,7 @@ svg {
   font-size: 11px;
   color: var(--text-secondary);
   margin-top: 2px;
+  text-wrap: pretty;
 }
 
 .item-right {
@@ -1032,10 +1107,11 @@ svg {
 }
 
 .segmented button {
+  min-height: 36px;
   border: none;
   background: transparent;
   color: var(--text-secondary);
-  padding: 7px 8px;
+  padding: 8px 8px;
   border-radius: 8px;
   font-size: 12px;
   font-weight: 500;
@@ -1089,11 +1165,34 @@ textarea.input {
   border-color: var(--accent-teal);
 }
 
+input[type="file"].input {
+  padding: 5px 6px;
+}
+
+input[type="file"]::file-selector-button {
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  margin-right: 10px;
+  padding: 6px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
 .alert-box {
   padding: 10px 12px;
   border-radius: var(--radius-sm);
   font-size: 12px;
   line-height: 1.45;
+  text-wrap: pretty;
+}
+
+.alert-box strong,
+.bf-est-box strong {
+  white-space: nowrap;
 }
 
 .alert-rose {
@@ -1122,11 +1221,15 @@ textarea.input {
 }
 
 .chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 34px;
   background: var(--bg-elevated);
   border: 1px solid var(--border-subtle);
   color: var(--text-secondary);
   border-radius: 999px;
-  padding: 5px 10px;
+  padding: 7px 11px;
   font-size: 12px;
   cursor: pointer;
   transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
@@ -1144,6 +1247,33 @@ textarea.input {
   width: 100%;
   height: 128px;
   display: block;
+}
+
+.chart-svg text {
+  paint-order: stroke;
+  stroke: var(--bg-card);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+}
+
+.chart-svg text[font-size="8.5"] {
+  font-size: 11px;
+}
+
+.chart-svg text[font-size="9"] {
+  font-size: 10.5px;
+}
+
+.chart-svg text[font-size="9.5"] {
+  font-size: 11px;
+}
+
+.chart-svg text[font-size="10"] {
+  font-size: 11.5px;
+}
+
+.chart-svg .chart-hit {
+  outline-offset: 2px;
 }
 
 .delta-up {
@@ -1319,15 +1449,23 @@ dialog.sheet::backdrop {
 }
 
 .sheet-close {
+  position: relative;
   background: var(--bg-elevated);
   border: none;
   color: var(--text-secondary);
-  width: 28px;
-  height: 28px;
+  width: 30px;
+  height: 30px;
   border-radius: 50%;
   cursor: pointer;
   display: grid;
   place-items: center;
+}
+
+.sheet-close::before {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
 }
 
 .sheet-body {
@@ -1526,6 +1664,17 @@ dialog.sheet::backdrop {
   background: linear-gradient(135deg, var(--accent-amber-soft), var(--bg-card) 68%);
 }
 
+.backup-remind-card .row-between {
+  align-items: flex-start;
+}
+
+.backup-remind-card .btn,
+.version-foot .btn,
+.row-between > .btn {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
 .range-pills {
   display: inline-flex;
   gap: 2px;
@@ -1536,12 +1685,13 @@ dialog.sheet::backdrop {
 }
 
 .range-pills button {
+  min-height: 28px;
   border: none;
   background: transparent;
   color: var(--text-secondary);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
-  padding: 4px 8px;
+  padding: 5px 9px;
   border-radius: 999px;
   cursor: pointer;
   transition: background-color 0.14s ease, color 0.14s ease;
@@ -1570,6 +1720,9 @@ dialog.sheet::backdrop {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  flex-wrap: wrap;
+  row-gap: 8px;
+  text-wrap: pretty;
 }
 
 /* Utility */
@@ -1592,6 +1745,7 @@ dialog.sheet::backdrop {
   padding: 18px 10px;
   color: var(--text-muted);
   font-size: 12px;
+  text-wrap: pretty;
 }
 
 .food-pick-list {
@@ -1600,9 +1754,15 @@ dialog.sheet::backdrop {
   -webkit-overflow-scrolling: touch;
   touch-action: pan-y;
   overscroll-behavior: contain;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+
+.food-pick-list::-webkit-scrollbar {
+  display: none;
 }
 
 .food-pick-item {
@@ -1611,7 +1771,7 @@ dialog.sheet::backdrop {
   background: var(--bg-elevated);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-sm);
-  padding: 9px 10px;
+  padding: 11px 10px;
   color: var(--text-primary);
   cursor: pointer;
   display: flex;
@@ -1623,6 +1783,44 @@ dialog.sheet::backdrop {
 .food-pick-item.selected {
   border-color: var(--accent-teal);
   background: rgba(45, 212, 191, 0.08);
+}
+
+.ws-sets-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  row-gap: 6px;
+}
+
+.ws-sets-header .row-gap {
+  margin-left: auto;
+}
+
+.ws-sets-title {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.ws-sets-title span {
+  display: inline;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.set-col-labels {
+  display: grid;
+  grid-template-columns: 44px 1fr 1fr 30px;
+  gap: 6px;
+  font-size: 11px;
+  line-height: 1.2;
+  color: var(--text-muted);
+}
+
+.set-col-labels span:nth-child(2),
+.set-col-labels span:nth-child(3) {
+  padding-left: 10px;
 }
 
 .set-row {
@@ -1741,10 +1939,11 @@ details.weekly-circ-box[open] > summary::after {
 }
 
 .pill-group button {
+  min-height: 36px;
   border: none;
   background: transparent;
   color: var(--text-secondary);
-  padding: 7px 6px;
+  padding: 8px 6px;
   border-radius: 8px;
   font-size: 12.5px;
   font-weight: 500;
@@ -1767,8 +1966,8 @@ details.weekly-circ-box[open] > summary::after {
 }
 
 .stepper-btn {
-  width: 38px;
-  height: 40px;
+  width: 40px;
+  height: 42px;
   flex-shrink: 0;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-strong);

@@ -13,8 +13,8 @@
   var Charts = window.FitCharts;
   var Timer = window.FitTimer;
 
-  var APP_VERSION = 'v22';
-  var APP_CACHE_NAME = 'fitpulse-v1-shell-22';
+  var APP_VERSION = 'v23';
+  var APP_CACHE_NAME = 'fitpulse-v1-shell-23';
 
   var MEAL_LABELS = {
     breakfast: '早餐',
@@ -426,7 +426,7 @@
           '<div class="form-field full"><label>日常活动量</label>' +
             '<select class="input" id="obActivity">' +
               Calc.ACTIVITY_LEVELS.map(function (a) {
-                return '<option value="' + a.value + '"' + (a.value === 1.3 ? ' selected' : '') + '>' + a.value + ' · ' + a.label + '（' + a.desc + '）</option>';
+                return '<option value="' + a.value + '"' + (a.value === 1.3 ? ' selected' : '') + '>' + a.value + ' · ' + a.label + '（' + a.desc + '，不含训练）</option>';
               }).join('') +
             '</select>' +
           '</div>' +
@@ -683,7 +683,10 @@
     var carbsPct = t.carbsG > 0 ? Math.min(100, Math.round((summary.carbsG / t.carbsG) * 100)) : 0;
     var fatPct = t.fatG > 0 ? Math.min(100, Math.round((summary.fatG / t.fatG) * 100)) : 0;
 
-    var sleepPct = Math.min(100, Math.round(((summary.totalSleepMin || 0) / 480) * 100));
+    var mainSleepMin = summary.mainSleep
+      ? (Calc.calculateSleepDurationMin(summary.mainSleep.bedTime, summary.mainSleep.wakeTime, summary.mainSleep.bedDate, summary.mainSleep.wakeDate) || 0)
+      : 0;
+    var sleepPct = Math.min(100, Math.round((mainSleepMin / 480) * 100));
     var latestBody = summary.bodyLog || null;
     var bfText = latestBody && latestBody.bodyFatPct != null
       ? '体脂 ' + escapeHtml(latestBody.bodyFatPct) + '%'
@@ -753,8 +756,8 @@
         '<button type="button" class="bento-tile" data-bento-nav="sleep">' +
           '<div class="bento-tile-head"><span class="bento-tile-title">昨晚睡眠</span><span class="row-chevron">›</span></div>' +
           '<div>' +
-            '<div class="bento-tile-big num">' + formatDuration(summary.totalSleepMin) + '</div>' +
-            '<div class="bento-tile-sub">' + (summary.mainSleep ? escapeHtml(summary.mainSleep.bedTime) + '→' + escapeHtml(summary.mainSleep.wakeTime) + ' · ' + escapeHtml(summary.mainSleep.quality) + '分' : '点击记录睡眠') + '</div>' +
+            '<div class="bento-tile-big num">' + formatDuration(mainSleepMin) + '</div>' +
+            '<div class="bento-tile-sub">' + (summary.mainSleep ? escapeHtml(summary.mainSleep.bedTime) + ' → ' + escapeHtml(summary.mainSleep.wakeTime) + ' · ' + escapeHtml(summary.mainSleep.quality) + '分' : '点击记录睡眠') + '</div>' +
           '</div>' +
           '<div class="sleep-progress-wrap">' +
             '<div class="sleep-progress-track"><div class="sleep-progress-fill" style="width:' + sleepPct + '%"></div></div>' +
@@ -1476,7 +1479,7 @@
       '</section>' +
       '<section class="card">' +
         '<div class="row-between" style="margin-bottom:8px">' +
-          '<span class="card-subtitle">快捷分化模板（点击一键带入）</span>' +
+          '<span class="card-subtitle">快捷模板 · 点击带入</span>' +
           '<div class="row-gap">' +
             '<button type="button" class="btn btn-secondary btn-sm" id="btnOpenRestTimer">休息计时</button>' +
             (templates.length > 0 ? '<button type="button" class="btn btn-secondary btn-sm" id="btnManageWorkoutTpls">管理</button>' : '') +
@@ -1695,13 +1698,14 @@
             '</div>' +
           '</div>' +
         '</div>' +
-        '<div class="row-between">' +
-          '<label style="font-size:12px;color:var(--text-secondary)">组数明细（kg × 次 · 点组号可切递减组）</label>' +
+        '<div class="ws-sets-header">' +
+          '<div class="ws-sets-title">组数明细 <span>点组号可切换递减组</span></div>' +
           '<div class="row-gap">' +
             '<button type="button" class="btn btn-secondary btn-sm" id="btnAddDropSet">+ 递减组</button>' +
             '<button type="button" class="btn btn-secondary btn-sm" id="btnAddSet">+ 加一组</button>' +
           '</div>' +
         '</div>' +
+        '<div class="set-col-labels" aria-hidden="true"><span>组</span><span>重量 (kg)</span><span>次数</span><span></span></div>' +
         '<div id="wsSetsContainer" style="display:flex;flex-direction:column;gap:6px"></div>' +
         '<div class="rest-inline-bar" id="wsRestBar">' +
           '<span class="rest-inline-label">组间休息</span>' +
@@ -2199,7 +2203,6 @@
         setPillValue(root, 'wsUni', initPreset.isUnilateral ? 'yes' : 'no');
       }
       updateStrengthPreview();
-      return unsubRest;
       updateCardioModeUI();
       if (isEditing && editingWorkout.type === 'cardio') {
         root.querySelector('#wTypeTabs button[data-wtype="cardio"]').click();
@@ -2219,6 +2222,7 @@
         root.querySelector('#btnSaveCardio').textContent = '保存修改';
         updateCardioPreview();
       }
+      return unsubRest;
     });
   }
 
@@ -2350,8 +2354,8 @@
               var resolved = Calc.resolveSleepDates(s) || { bedDate: s.date, wakeDate: s.date };
               var dur = Calc.calculateSleepDurationMin(s.bedTime, s.wakeTime, resolved.bedDate, resolved.wakeDate);
               var dateSpanText = resolved.bedDate !== resolved.wakeDate
-                ? resolved.bedDate.slice(5) + ' ' + s.bedTime + ' → ' + resolved.wakeDate.slice(5) + ' ' + s.wakeTime
-                : resolved.wakeDate.slice(5) + ' ' + s.bedTime + ' → ' + s.wakeTime;
+                ? resolved.bedDate.slice(5).replace('-', '/') + ' ' + s.bedTime + ' → ' + resolved.wakeDate.slice(5).replace('-', '/') + ' ' + s.wakeTime
+                : resolved.wakeDate.slice(5).replace('-', '/') + ' ' + s.bedTime + ' → ' + s.wakeTime;
               return '<div class="item-row item-row-tap" data-edit-sleep="' + escapeHtml(s.id) + '">' +
                 '<div class="item-main">' +
                   '<div class="item-title num">' + escapeHtml(dateSpanText) + ' · ' + formatDuration(dur) +
@@ -2502,24 +2506,24 @@
 
       '<section class="mini-grid">' +
         '<div class="mini-card">' +
-          '<div class="mini-label">体重均值 · ' + cur.weightLoggedDays + '/7天</div>' +
+          '<div class="mini-label">体重均值 · ' + cur.weightLoggedDays + '/7 天</div>' +
           '<div class="mini-big num">' + (cur.avgWeightKg != null ? cur.avgWeightKg + ' kg' : '—') + '</div>' +
           '<div class="mini-sub">' + renderDeltaText(cur.avgWeightKg, prev.avgWeightKg, ' kg', weightDeltaMode) + '</div>' +
         '</div>' +
         '<div class="mini-card">' +
-          '<div class="mini-label">体脂均值 · ' + cur.bodyFatLoggedDays + '/7天</div>' +
+          '<div class="mini-label">体脂均值 · ' + cur.bodyFatLoggedDays + '/7 天</div>' +
           '<div class="mini-big num">' + (cur.avgBodyFatPct != null ? cur.avgBodyFatPct + '%' : '—') + '</div>' +
           '<div class="mini-sub">' + renderDeltaText(cur.avgBodyFatPct, prev.avgBodyFatPct, '%', true) + '</div>' +
         '</div>' +
         '<div class="mini-card">' +
-          '<div class="mini-label">累计净热量 · ' + cur.dietCompleteCount + '/7天</div>' +
+          '<div class="mini-label">累计净热量 · ' + cur.dietCompleteCount + '/7 天</div>' +
           '<div class="mini-big num" style="color:' + (cur.cumulativeNetBalanceKcal != null && cur.cumulativeNetBalanceKcal <= 0 ? 'var(--accent-teal)' : 'var(--accent-amber)') + '">' +
             (cur.cumulativeNetBalanceKcal != null ? (cur.cumulativeNetBalanceKcal > 0 ? '+' : '') + cur.cumulativeNetBalanceKcal : '—') +
           '</div>' +
           '<div class="mini-sub">' +
-            (cur.isInProgress ? '截至第 ' + cur.elapsedDays + ' 天 · ' : '') +
-            '蛋白达标 ' + cur.proteinMetDays + '/' + cur.dietCompleteCount + ' 天' +
-            (cur.dietIncompleteCount > 0 ? '<br/>' + cur.dietIncompleteCount + ' 天未打卡暂不计入' : '') +
+            '<span class="mini-sub-line">' + (cur.isInProgress ? '截至第 ' + cur.elapsedDays + ' 天' : '蛋白达标 ' + cur.proteinMetDays + '/' + cur.dietCompleteCount + ' 天') + '</span>' +
+            (cur.isInProgress ? '<span class="mini-sub-line">蛋白达标 ' + cur.proteinMetDays + '/' + cur.dietCompleteCount + ' 天</span>' : '') +
+            (cur.dietIncompleteCount > 0 ? '<span class="mini-sub-line">' + cur.dietIncompleteCount + ' 天未打卡不计入</span>' : '') +
           '</div>' +
         '</div>' +
         '<div class="mini-card">' +
@@ -2630,7 +2634,7 @@
         '<div class="form-field full"><label>日常活动量（不含运动）</label>' +
           '<select class="input" id="pActivity">' +
             Calc.ACTIVITY_LEVELS.map(function (a) {
-              return '<option value="' + a.value + '"' + (cur.activityFactor === a.value ? ' selected' : '') + '>' + a.value + ' · ' + a.label + '（' + a.desc + '）</option>';
+              return '<option value="' + a.value + '"' + (cur.activityFactor === a.value ? ' selected' : '') + '>' + a.value + ' · ' + a.label + '（' + a.desc + '，不含训练）</option>';
             }).join('') +
           '</select>' +
         '</div>' +
@@ -3140,7 +3144,7 @@
         }
         bfBox.innerHTML = '' +
           '<div style="flex:1;min-width:0">' +
-            '<div style="font-size:12.5px;font-weight:600;color:var(--text-primary)" class="num">参考体脂区间：<strong>' + est.lowPct + '% ~ ' + est.highPct + '%</strong> <span class="badge badge-teal">' + escapeHtml(est.levelLabel) + '</span></div>' +
+            '<div style="font-size:12.5px;font-weight:600;color:var(--text-primary)" class="num">参考体脂：<strong>' + est.lowPct + '% ~ ' + est.highPct + '%</strong> <span class="badge badge-teal">' + escapeHtml(est.levelLabel) + '</span></div>' +
             '<div class="card-subtitle" style="font-size:11px;margin-top:2px">' + escapeHtml(est.methodLabel) + ' · BMI ' + est.bmi + '</div>' +
           '</div>' +
           '<button type="button" class="btn btn-secondary btn-sm num" style="flex-shrink:0;white-space:nowrap" id="btnApplyBfEst">填入 ' + est.midPct + '%</button>';
@@ -3545,7 +3549,7 @@
       return;
     }
 
-    dateNavBar.style.display = 'flex';
+    dateNavBar.style.display = ui.tab === 'cycle' ? 'none' : 'flex';
     if (tabDockWrap) tabDockWrap.style.display = 'block';
     if (fabQuickAdd) fabQuickAdd.style.display = 'grid';
     mainTabBar.style.display = 'grid';

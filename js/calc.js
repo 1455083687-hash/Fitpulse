@@ -39,8 +39,8 @@
   };
 
   var ACTIVITY_LEVELS = [
-    { value: 1.2, label: '久坐办公', desc: '日常走动较少（不含训练）' },
-    { value: 1.3, label: '轻度日常', desc: '日均 5,000~7,500 步（不含训练）' },
+    { value: 1.2, label: '久坐办公', desc: '日常走动较少' },
+    { value: 1.3, label: '轻度日常', desc: '日均 5,000~7,500 步' },
     { value: 1.4, label: '中度体力', desc: '日均 7,500~10,000 步/较多站立' },
     { value: 1.5, label: '高体力日常', desc: '全天站立或体力工作' }
   ];
