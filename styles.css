@@ -2383,7 +2383,7 @@ details.weekly-circ-box[open] > summary::after {
 .ai-insight-box {
   background: var(--bg-elevated);
   border-radius: var(--radius-md);
-  padding: 12px 13px;
+  padding: 11px 13px;
   border: 1px solid var(--border-subtle);
 }
 
@@ -2419,7 +2419,7 @@ details.weekly-circ-box[open] > summary::after {
   font-size: 13.5px;
   font-weight: 700;
   color: var(--text-primary);
-  line-height: 1.48;
+  line-height: 1.45;
   margin: 0;
   text-wrap: pretty;
 }
@@ -2427,83 +2427,24 @@ details.weekly-circ-box[open] > summary::after {
 .ai-detail {
   font-size: 12px;
   color: var(--text-secondary);
-  line-height: 1.5;
-  margin: 5px 0 0;
+  line-height: 1.48;
+  margin: 4px 0 0;
   text-wrap: pretty;
-}
-
-.ai-link-row {
-  margin-top: 8px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
 }
 
 .ai-link-btn {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
   border: none;
   background: transparent;
-  padding: 4px 0;
+  padding: 4px 6px;
+  margin: -4px -6px;
   color: var(--accent-indigo);
   font-size: 12px;
   font-weight: 600;
+  white-space: nowrap;
   cursor: pointer;
-}
-
-.pending-list {
-  margin-top: 10px;
-  border-top: 1px solid var(--border-subtle);
-}
-
-.pending-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 9px 0;
-  border-bottom: 1px solid var(--border-subtle);
-}
-
-.pending-row:last-child {
-  border-bottom: none;
-  padding-bottom: 0;
-}
-
-.pending-left {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  min-width: 0;
-  flex: 1;
-}
-
-.pending-ico {
-  width: 30px;
-  height: 30px;
-  border-radius: 8px;
-  display: grid;
-  place-items: center;
-  flex-shrink: 0;
-  font-size: 13px;
-}
-
-.pending-ico.moon { background: var(--accent-indigo-soft); color: var(--accent-indigo); }
-.pending-ico.diet { background: var(--accent-teal-soft); color: var(--accent-teal); }
-.pending-ico.water { background: var(--accent-sky-soft); color: var(--accent-sky); }
-.pending-ico.body { background: var(--accent-amber-soft); color: var(--accent-amber); }
-
-.pending-title {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
-.pending-sub {
-  font-size: 11px;
-  color: var(--text-muted);
-  margin-top: 1px;
-  text-wrap: pretty;
 }
 
 /* Daily Hydration (Water) */

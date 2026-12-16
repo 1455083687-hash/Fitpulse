@@ -14,8 +14,8 @@
   var Timer = window.FitTimer;
   var Insights = window.FitInsights;
 
-  var APP_VERSION = 'v24';
-  var APP_CACHE_NAME = 'fitpulse-v1-shell-24';
+  var APP_VERSION = 'v25';
+  var APP_CACHE_NAME = 'fitpulse-v1-shell-25';
 
   var MEAL_LABELS = {
     breakfast: '早餐',
@@ -748,42 +748,15 @@
       });
   }
 
-  function renderAiInsightCardHtml(insight, showPending) {
-    var aiCfg = loadAiConfig();
-    var pendingHtml = '';
-    if (showPending && insight.pendingItems && insight.pendingItems.length > 0) {
-      pendingHtml = '<div class="pending-list">' + insight.pendingItems.map(function (it) {
-        var icoGlyph = it.icon === 'moon' ? '☾' : it.icon === 'water' ? '💧' : it.icon === 'body' ? '⚖' : '🍽';
-        return '<div class="pending-row">' +
-          '<div class="pending-left">' +
-            '<span class="pending-ico ' + escapeHtml(it.icon) + '">' + icoGlyph + '</span>' +
-            '<div style="min-width:0">' +
-              '<div class="pending-title">' + escapeHtml(it.title) + '</div>' +
-              '<div class="pending-sub">' + escapeHtml(it.sub) + '</div>' +
-            '</div>' +
-          '</div>' +
-          '<button type="button" class="btn btn-secondary btn-sm" data-pending-nav="' + escapeHtml(it.nav) + '">' + escapeHtml(it.actionLabel) + '</button>' +
-        '</div>';
-      }).join('') + '</div>';
-    } else if (showPending) {
-      pendingHtml = '<div class="pending-list"><div class="pending-row" style="padding-bottom:0">' +
-        '<div class="pending-left"><span class="pending-ico diet">✓</span><div><div class="pending-title">今日关键记录已全部完成</div><div class="pending-sub">饮食、饮水、睡眠与体重节奏稳健</div></div></div>' +
-      '</div></div>';
-    }
-
+  function renderAiInsightCardHtml(insight) {
     return '' +
       '<div class="ai-insight-box">' +
         '<div class="ai-tag-row">' +
           '<span class="ai-tag">✦ AI 洞察</span>' +
-          '<span class="ai-mode-pill">' + (aiCfg.apiKey ? '本地 + 真AI就绪' : '离线智能引擎') + '</span>' +
+          '<button type="button" class="ai-link-btn" data-open-ai-probe="' + escapeHtml(insight.scope) + '">深度探查 ›</button>' +
         '</div>' +
         '<p class="ai-headline">' + escapeHtml(insight.headline) + '</p>' +
         '<p class="ai-detail">' + escapeHtml(insight.detail) + '</p>' +
-        '<div class="ai-link-row">' +
-          '<button type="button" class="ai-link-btn" data-open-ai-probe="' + escapeHtml(insight.scope) + '">查看深度解析与 AI 探查 ›</button>' +
-          (insight.action ? '<button type="button" class="btn btn-primary btn-sm" data-pending-nav="' + escapeHtml(insight.action.nav) + '">' + escapeHtml(insight.action.label) + '</button>' : '') +
-        '</div>' +
-        pendingHtml +
       '</div>';
   }
 
@@ -1128,24 +1101,6 @@
         '<span class="prog-cta num">' + prog.dailyDoneCount + '/' + prog.dailyTasks.length + ' 任务 ›</span>' +
       '</section>' +
 
-      '<section class="card">' +
-        '<div class="tri-rings">' +
-          '<button type="button" class="ring-col" data-ring-nav="diet">' +
-            Charts.renderMiniGaugeSvg(scores.diet.score, 'var(--accent-teal)', icoDiet) +
-            '<span class="ring-label">饮食 <small>›</small></span>' +
-          '</button>' +
-          '<button type="button" class="ring-col" data-ring-nav="workout">' +
-            Charts.renderMiniGaugeSvg(scores.workout.score, 'var(--accent-emerald)', icoWork) +
-            '<span class="ring-label">训练 <small>›</small></span>' +
-          '</button>' +
-          '<button type="button" class="ring-col" data-ring-nav="sleep">' +
-            Charts.renderMiniGaugeSvg(scores.sleep.score, 'var(--accent-indigo)', icoSleep) +
-            '<span class="ring-label">睡眠 <small>›</small></span>' +
-          '</button>' +
-        '</div>' +
-        renderAiInsightCardHtml(insight, true) +
-      '</section>' +
-
       '<section class="card hero-card-a">' +
         '<div class="hero-top-row">' +
           '<span class="badge badge-muted">' + escapeHtml(goalInfo.label) + ' · ' + escapeHtml(summary.effectiveWeightKg) + ' kg</span>' +
@@ -1195,6 +1150,24 @@
             '<div class="hero-macro-track"><div class="hero-macro-fill" style="width:' + fatPct + '%;background:var(--accent-amber)"></div></div>' +
           '</div>' +
         '</div>' +
+      '</section>' +
+
+      '<section class="card">' +
+        '<div class="tri-rings">' +
+          '<button type="button" class="ring-col" data-ring-nav="diet">' +
+            Charts.renderMiniGaugeSvg(scores.diet.score, 'var(--accent-teal)', icoDiet) +
+            '<span class="ring-label">饮食 <small>›</small></span>' +
+          '</button>' +
+          '<button type="button" class="ring-col" data-ring-nav="workout">' +
+            Charts.renderMiniGaugeSvg(scores.workout.score, 'var(--accent-emerald)', icoWork) +
+            '<span class="ring-label">训练 <small>›</small></span>' +
+          '</button>' +
+          '<button type="button" class="ring-col" data-ring-nav="sleep">' +
+            Charts.renderMiniGaugeSvg(scores.sleep.score, 'var(--accent-indigo)', icoSleep) +
+            '<span class="ring-label">睡眠 <small>›</small></span>' +
+          '</button>' +
+        '</div>' +
+        renderAiInsightCardHtml(insight) +
       '</section>' +
 
       '<section class="card">' +
@@ -1472,7 +1445,7 @@
             }).join('') +
           '</div>' +
         '</div>' +
-        '<div style="margin-top:10px">' + renderAiInsightCardHtml(dietIns, false) + '</div>' +
+        '<div style="margin-top:10px">' + renderAiInsightCardHtml(dietIns) + '</div>' +
       '</section>' +
       '<section class="card">' +
         '<div class="row-between">' +
@@ -2137,7 +2110,7 @@
             }).join('') +
           '</div>' +
         '</div>' +
-        '<div style="margin-top:10px">' + renderAiInsightCardHtml(woIns, false) + '</div>' +
+        '<div style="margin-top:10px">' + renderAiInsightCardHtml(woIns) + '</div>' +
       '</section>' +
       '<section class="mini-grid">' +
         '<div class="mini-card">' +
@@ -3021,7 +2994,7 @@
             }).join('') +
           '</div>' +
         '</div>' +
-        '<div style="margin-top:10px">' + renderAiInsightCardHtml(sleepIns, false) + '</div>' +
+        '<div style="margin-top:10px">' + renderAiInsightCardHtml(sleepIns) + '</div>' +
       '</section>' +
       '<section class="card">' +
         '<div class="card-header">' +
@@ -3678,31 +3651,6 @@
     mainView.querySelectorAll('[data-open-ai-probe]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         openAiProbeSheet(btn.dataset.openAiProbe || 'overview');
-      });
-    });
-
-    mainView.querySelectorAll('[data-pending-nav]').forEach(function (btn) {
-      btn.addEventListener('click', function (e) {
-        e.stopPropagation();
-        var nav = btn.dataset.pendingNav;
-        if (nav === 'add_water_250') {
-          adjustWaterMl(250);
-        } else if (nav === 'sleep') {
-          ui.recordsSubTab = 'sleep';
-          switchTab('records');
-        } else if (nav === 'body') {
-          ui.recordsSubTab = 'body';
-          switchTab('records');
-        } else if (nav === 'add_workout') {
-          openAddWorkoutSheet(null);
-        } else if (nav === 'workout') {
-          switchTab('workout');
-        } else if (nav && nav.indexOf('add_food_') === 0) {
-          var mt = nav.replace('add_food_', '');
-          openAddFoodSheet(mt === 'auto' ? Calc.suggestMealTypeByHour(new Date().getHours()) : mt);
-        } else {
-          switchTab('diet');
-        }
       });
     });
 

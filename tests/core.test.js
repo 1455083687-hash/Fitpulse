@@ -571,7 +571,7 @@
     assertEqual(htmlSrc.indexOf('id="sheetDragHandle"') !== -1, true, 'sheet grabber in html');
     assertEqual(htmlSrc.indexOf('离线 PWA') === -1, true, 'PWA badge removed');
     if (swSrc !== null) {
-      assertEqual(swSrc.indexOf("'fitpulse-v1-shell-24'") !== -1, true, 'sw cache bumped to shell-24');
+      assertEqual(swSrc.indexOf("'fitpulse-v1-shell-25'") !== -1, true, 'sw cache bumped to shell-25');
       assertEqual(swSrc.indexOf("'./js/charts.js'") !== -1 && swSrc.indexOf("'./js/timer.js'") !== -1 && swSrc.indexOf("'./js/insights.js'") !== -1, true, 'sw caches charts.js, timer.js, and insights.js');
     }
 
@@ -996,6 +996,7 @@
       ['overview', 'diet', 'workout', 'sleep'].forEach(function (sc) {
         var ins = Insights.generateInsights(sc, '2026-12-04', demo, demoIdx);
         assertEqual(Boolean(ins.headline && ins.detail && ins.bullets.length >= 3), true, 'insight generated for scope: ' + sc);
+        assertEqual(ins.pendingItems === undefined && ins.action === undefined, true, 'insight omits redundant logging navigation for scope: ' + sc);
       });
       assertEqual(Insights.buildAiPromptContext('overview', '2026-12-04', demo, demoIdx).indexOf('FitPulse') !== -1, true, 'AI prompt context built cleanly');
     }
@@ -1016,6 +1017,11 @@
       assertEqual(appSrc.indexOf('function openMuscleDetailSheet(') !== -1 && appSrc.indexOf('data-inspect-muscle') !== -1, true, 'anti-mistap muscle detail inspection wired');
       assertEqual(appSrc.indexOf('function adjustWaterMl(') !== -1 && appSrc.indexOf("actionLabel: '撤销'") !== -1, true, 'water quick-add includes Undo action');
       assertEqual(appSrc.indexOf('function openAiProbeSheet(') !== -1 && appSrc.indexOf('function openLevelTasksSheet(') !== -1, true, 'AI probe and Level/Tasks sheets wired');
+      assertEqual(appSrc.indexOf('pending-list') === -1 && appSrc.indexOf('data-pending-nav') === -1, true, 'AI insight card removes pending record-navigation block');
+      var overviewStart = appSrc.indexOf('function renderTodayTab()');
+      var heroPos = appSrc.indexOf('class="card hero-card-a"', overviewStart);
+      var triRingsPos = appSrc.indexOf('class="tri-rings"', overviewStart);
+      assertEqual(overviewStart !== -1 && heroPos > overviewStart && triRingsPos > heroPos, true, 'Today overview places hero calorie card before tri-rings and AI insight card');
       assertEqual(cssSrc.indexOf('.today-sub-tabs') !== -1 && cssSrc.indexOf('.seg-bar-grid') !== -1, true, 'editorial sub-tabs and segmented evaluation bars styled');
     }
   });

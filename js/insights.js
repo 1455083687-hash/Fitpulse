@@ -807,49 +807,28 @@
     var muscle7 = computeMuscleHeatmap(dateStr, state, 7);
     var wt7 = Calc.getWeightTrendPoints((state && state.bodyLogs) || [], dateStr, 7);
 
-    // Pending quick-log items for Today overview
-    var pendingItems = [];
-    if (!summary.mainSleep) {
-      pendingItems.push({ id: 'sleep', icon: 'moon', title: '昨晚睡眠', sub: '补充昨晚的睡眠情况，解锁今日睡眠评分', actionLabel: '+ 记录', nav: 'sleep' });
-    }
-    if (!summary.hasDietLogs) {
-      var sugMeal = Calc.suggestMealTypeByHour(new Date().getHours());
-      var mealName = sugMeal === 'breakfast' ? '早餐' : sugMeal === 'lunch' ? '午餐' : sugMeal === 'dinner' ? '晚餐' : '加餐';
-      pendingItems.push({ id: 'diet', icon: 'diet', title: mealName, sub: '记录今天的第一餐，开启营养与热量诊断', actionLabel: '+ 记录', nav: 'add_food_' + sugMeal });
-    } else if (!summary.isDietComplete) {
-      pendingItems.push({ id: 'diet-complete', icon: 'diet', title: '饮食打卡', sub: '今日已记 ' + summary.intakeKcal + ' kcal，记录完毕后记得点「记完打卡」', actionLabel: '去饮食', nav: 'diet' });
-    }
-    if (scores.water.ml < scores.water.targetMl) {
-      pendingItems.push({ id: 'water', icon: 'water', title: '饮水补给', sub: '今日已喝 ' + scores.water.ml + ' / ' + scores.water.targetMl + ' ml，顺手补一杯水', actionLabel: '+250ml', nav: 'add_water_250' });
-    }
-    if (!summary.bodyLog) {
-      pendingItems.push({ id: 'body', icon: 'body', title: '今日体重', sub: '晨起空腹称重最准确，持续追踪趋势更稳', actionLabel: '+ 记录', nav: 'body' });
-    }
-
     var bullets = [];
     var headline = '';
     var detail = '';
-    var action = null;
 
     if (scope === 'diet') {
       var proGap = Math.max(0, round1(t.proteinG - summary.proteinG));
       var remainKcal = t.targetKcal - summary.intakeKcal;
       if (!summary.hasDietLogs) {
-        headline = '记录今日饮食，即刻获取热量与营养结构分析';
-        detail = '你当前目标为「' + goalLabel + '」，今日预算 ' + t.targetKcal + ' kcal，蛋白质目标 ' + t.proteinG + 'g。';
-        action = { label: '去记一餐', nav: 'add_food_auto' };
+        headline = '今日热量预算 ' + t.targetKcal + ' kcal，蛋白目标 ' + t.proteinG + 'g';
+        detail = '当前「' + goalLabel + '」模式，建议每餐优先保证优质蛋白。';
       } else if (remainKcal < -180 && goalMode === 'fat_loss') {
-        headline = '今日已超出减脂预算 ' + Math.abs(remainKcal) + ' kcal，晚餐建议控油控碳';
-        detail = '目前摄入 ' + summary.intakeKcal + ' kcal（预算 ' + t.targetKcal + ' kcal），可通过 25 分钟快走/爬坡消化约 160–220 kcal。';
-        action = { label: '补记有氧', nav: 'workout' };
+        headline = '今日已超出减脂预算 ' + Math.abs(remainKcal) + ' kcal';
+        detail = '晚餐建议控油控碳，可搭配 25 分钟快走/爬坡消化约 160–220 kcal。';
       } else if (proGap >= 25) {
         var chickenG = Math.round((proGap / 31) * 100 / 10) * 10;
-        headline = '蛋白质还差 ' + proGap + 'g 达标，剩余热量空间 ' + Math.max(0, remainKcal) + ' kcal';
-        detail = '优先补充高蛋白低脂食物（约 ' + chickenG + 'g 熟鸡胸/牛肉，或 ' + Math.max(1, Math.round(proGap / 24)) + ' 勺蛋白粉），避免热量用完但蛋白不够。';
-        action = { label: '补充蛋白', nav: 'add_food_auto' };
+        headline = '蛋白质还差 ' + proGap + 'g，剩余热量 ' + Math.max(0, remainKcal) + ' kcal';
+        detail = '建议补约 ' + chickenG + 'g 熟鸡胸/牛肉，或 ' + Math.max(1, Math.round(proGap / 24)) + ' 勺蛋白粉。';
       } else {
-        headline = '营养结构很稳！蛋白质已达标，今日饮食评分 ' + scores.diet.score + ' 分';
-        detail = '已摄入 ' + summary.intakeKcal + '/' + t.targetKcal + ' kcal，蛋白 ' + summary.proteinG + 'g、碳水 ' + summary.carbsG + 'g、脂肪 ' + summary.fatG + 'g。';
+        headline = '蛋白质已达标，营养结构均衡';
+        detail = remainKcal >= 0
+          ? '剩余热量空间 ' + remainKcal + ' kcal，维持当前配比即可。'
+          : '总热量略超 ' + Math.abs(remainKcal) + ' kcal，后续以清淡为主。';
       }
       bullets = [
         '热量进度：' + summary.intakeKcal + ' / ' + t.targetKcal + ' kcal（' + (remainKcal >= 0 ? '还可摄入 ' + remainKcal : '超出 ' + Math.abs(remainKcal)) + ' kcal）',
@@ -858,17 +837,17 @@
       ];
     } else if (scope === 'workout') {
       if (summary.workoutCount > 0) {
-        headline = '今日已完成 ' + summary.workoutCount + ' 项训练，净消耗 ' + summary.netExerciseKcal + ' kcal';
-        detail = '近 7 天训练 ' + load.activeDays7 + ' 天，负荷比 ' + load.ratio + '（' + load.statusLabel + '）。' +
-          (muscle7.untrained.length > 0 ? '近 7 天尚未覆盖：' + muscle7.untrained.slice(0, 3).join('、') + '，下次可优先安排。' : '近 7 天 6 大肌群已全面覆盖，分化很均衡！');
+        headline = '今日完成 ' + summary.workoutCount + ' 项训练，净消耗 ' + summary.netExerciseKcal + ' kcal';
+        detail = '负荷比 ' + load.ratio + '（' + load.statusLabel + '）。' +
+          (muscle7.untrained.length > 0 ? '近 7 天未练：' + muscle7.untrained.slice(0, 3).join('、') + '，下次可优先安排。' : '近 7 天 6 大肌群已全面覆盖。');
       } else if (load.activeDays7 === 0) {
-        headline = '近 7 天暂无训练记录，体能处于下降区间';
-        detail = '不需要一步到位，今天先做 3 组自重/器械训练或 20 分钟爬坡快走，即可立刻点亮训练评分与成长值。';
-        action = { label: '+ 记训练', nav: 'add_workout' };
+        headline = '近 7 天暂无训练，体能处于下降区间';
+        detail = '先从 3 组器械/自重训练或 20 分钟爬坡快走开始恢复节奏。';
       } else {
-        headline = '今天是恢复日，近 7 天已保持 ' + load.activeDays7 + ' 天训练节奏';
-        detail = load.desc + (muscle7.untrained.length > 0 ? ' 下次训练建议重点安排：' + muscle7.untrained.slice(0, 2).join(' / ') + '。' : '');
-        action = { label: '+ 记训练', nav: 'add_workout' };
+        headline = '今日恢复日，近 7 天已练 ' + load.activeDays7 + ' 天（' + load.statusLabel + '）';
+        detail = muscle7.untrained.length > 0
+          ? '下次训练建议优先安排：' + muscle7.untrained.slice(0, 2).join(' / ') + '。'
+          : load.desc;
       }
       bullets = [
         '近期负荷比：' + load.ratio + '（' + load.statusLabel + '）',
@@ -885,14 +864,14 @@
       }
       var reg = Calc.calculateSleepRegularity(sleep7);
       if (!summary.mainSleep) {
-        headline = '补记昨晚睡眠，即可解锁今日恢复评分与作息规律分析';
-        detail = '睡眠时长直接影响减脂期食欲激素与力量恢复，建议每天睡满 7–8 小时。';
+        headline = '建议保持 7–8 小时规律睡眠';
+        detail = '充足睡眠有助稳定食欲激素与训练恢复，尽量固定入睡时间。';
       } else if (scores.sleep.mainSleepMin < 420) {
         headline = '昨晚仅睡 ' + Math.floor(scores.sleep.mainSleepMin / 60) + 'h ' + (scores.sleep.mainSleepMin % 60) + 'm，恢复略不足';
-        detail = '低于 7 小时容易推高皮质醇与碳水渴望，建议今晚提前 30–45 分钟入睡，白天可安排 20 分钟小睡。';
+        detail = '建议今晚提前 30–45 分钟入睡，白天可安排 20 分钟小睡。';
       } else {
-        headline = '昨晚睡眠达标（' + Math.floor(scores.sleep.mainSleepMin / 60) + 'h ' + (scores.sleep.mainSleepMin % 60) + 'm），睡眠评分 ' + scores.sleep.score + ' 分';
-        detail = '近 7 天入睡节律「' + reg.label + '」' + (reg.madMin != null ? '（波动 ±' + reg.madMin + ' 分钟）' : '') + '，良好的恢复会显著提升训练表现。';
+        headline = '昨晚睡眠达标（' + Math.floor(scores.sleep.mainSleepMin / 60) + 'h ' + (scores.sleep.mainSleepMin % 60) + 'm）';
+        detail = '近 7 天入睡节律「' + reg.label + '」' + (reg.madMin != null ? '（波动 ±' + reg.madMin + ' 分钟）' : '') + '，恢复状态良好。';
       }
       bullets = [
         '主睡眠时长：' + (summary.mainSleep ? Math.floor(scores.sleep.mainSleepMin / 60) + 'h ' + (scores.sleep.mainSleepMin % 60) + 'm' : '未记录'),
@@ -903,23 +882,23 @@
       // Overview: pick highest-impact actionable signal across all dimensions
       var proLeft = Math.max(0, round0(t.proteinG - summary.proteinG));
       if (!summary.hasDietLogs && summary.workoutCount === 0 && !summary.mainSleep) {
-        headline = '新的一天开始了，先记录昨晚睡眠或第一餐激活今日评分';
-        detail = '你当前处于「' + goalLabel + '」模式，今日热量预算 ' + t.targetKcal + ' kcal、蛋白目标 ' + t.proteinG + 'g、饮水目标 ' + scores.water.targetMl + ' ml。';
+        headline = '今日预算 ' + t.targetKcal + ' kcal，蛋白目标 ' + t.proteinG + 'g';
+        detail = '当前「' + goalLabel + '」模式，今日饮水目标 ' + scores.water.targetMl + ' ml，按节奏推进即可。';
       } else if (summary.hasDietLogs && proLeft >= 35) {
-        headline = '今日蛋白质还差 ' + proLeft + 'g 达标，目前剩余热量 ' + Math.max(0, t.targetKcal - summary.intakeKcal) + ' kcal';
-        detail = '饮食已记 ' + summary.intakeKcal + ' kcal，训练净消耗 ' + summary.netExerciseKcal + ' kcal；下一餐优先安排高蛋白食材，可拉高今日饮食分并完成每日任务。';
+        headline = '今日蛋白质还差 ' + proLeft + 'g，剩余热量 ' + Math.max(0, t.targetKcal - summary.intakeKcal) + ' kcal';
+        detail = '下一餐优先高蛋白低脂食材（如鸡胸肉、牛肉、鱼虾或蛋白粉）。';
       } else if (load.activeDays7 === 0) {
-        headline = '近 7 天尚未记录运动，今日安排一次训练可快速提升状态分';
-        detail = '即使 20 分钟爬坡快走或 3 个复合力量动作，也能明显拉高日消耗并防止体能下滑。';
+        headline = '近 7 天暂无运动记录，体能处于下滑区间';
+        detail = '建议今天安排 20 分钟快走或 3 组复合力量，稳住代谢与状态。';
       } else if (summary.mainSleep && scores.sleep.mainSleepMin < 390) {
-        headline = '昨晚睡眠偏短（' + Math.floor(scores.sleep.mainSleepMin / 60) + 'h ' + (scores.sleep.mainSleepMin % 60) + 'm），今天训练注意控制疲劳度';
-        detail = '建议保持足够饮水（目标 ' + scores.water.targetMl + ' ml）与蛋白摄入，今晚尽量在 23:30 前入睡。';
+        headline = '昨晚睡眠偏短（' + Math.floor(scores.sleep.mainSleepMin / 60) + 'h ' + (scores.sleep.mainSleepMin % 60) + 'm），今日注意控疲劳';
+        detail = '训练可适当降低强度，保证蛋白与饮水，今晚尽量 23:30 前入睡。';
       } else {
         var wtNote = wt7.deltaKg != null
-          ? '近 7 天体重变化 ' + (wt7.deltaKg > 0 ? '+' : '') + wt7.deltaKg + ' kg，'
+          ? '近 7 天体重 ' + (wt7.deltaKg > 0 ? '+' : '') + wt7.deltaKg + ' kg，'
           : '';
-        headline = '今日整体节奏在线' + (scores.overallScore != null ? '（综合 ' + scores.overallScore + ' 分）' : '') + '，继续保持！';
-        detail = wtNote + '近 7 天训练 ' + load.activeDays7 + ' 天（' + load.statusLabel + '），今日已喝水 ' + scores.water.ml + '/' + scores.water.targetMl + ' ml。';
+        headline = '今日整体节奏在线' + (scores.overallScore != null ? '（综合 ' + scores.overallScore + ' 分）' : '');
+        detail = wtNote + '训练负荷' + load.statusLabel + '，继续保持当前节奏。';
       }
 
       bullets = [
@@ -935,8 +914,6 @@
       headline: headline,
       detail: detail,
       bullets: bullets,
-      action: action,
-      pendingItems: pendingItems,
       scores: scores
     };
   }
