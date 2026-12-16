@@ -571,7 +571,7 @@
     assertEqual(htmlSrc.indexOf('id="sheetDragHandle"') !== -1, true, 'sheet grabber in html');
     assertEqual(htmlSrc.indexOf('离线 PWA') === -1, true, 'PWA badge removed');
     if (swSrc !== null) {
-      assertEqual(swSrc.indexOf("'fitpulse-v1-shell-25'") !== -1, true, 'sw cache bumped to shell-25');
+      assertEqual(swSrc.indexOf("'fitpulse-v1-shell-26'") !== -1, true, 'sw cache bumped to shell-26');
       assertEqual(swSrc.indexOf("'./js/charts.js'") !== -1 && swSrc.indexOf("'./js/timer.js'") !== -1 && swSrc.indexOf("'./js/insights.js'") !== -1, true, 'sw caches charts.js, timer.js, and insights.js');
     }
 
@@ -1018,11 +1018,179 @@
       assertEqual(appSrc.indexOf('function adjustWaterMl(') !== -1 && appSrc.indexOf("actionLabel: '撤销'") !== -1, true, 'water quick-add includes Undo action');
       assertEqual(appSrc.indexOf('function openAiProbeSheet(') !== -1 && appSrc.indexOf('function openLevelTasksSheet(') !== -1, true, 'AI probe and Level/Tasks sheets wired');
       assertEqual(appSrc.indexOf('pending-list') === -1 && appSrc.indexOf('data-pending-nav') === -1, true, 'AI insight card removes pending record-navigation block');
-      var overviewStart = appSrc.indexOf('function renderTodayTab()');
+      var overviewStart = appSrc.indexOf('function renderTodayTab(');
       var heroPos = appSrc.indexOf('class="card hero-card-a"', overviewStart);
       var triRingsPos = appSrc.indexOf('class="tri-rings"', overviewStart);
       assertEqual(overviewStart !== -1 && heroPos > overviewStart && triRingsPos > heroPos, true, 'Today overview places hero calorie card before tri-rings and AI insight card');
       assertEqual(cssSrc.indexOf('.today-sub-tabs') !== -1 && cssSrc.indexOf('.seg-bar-grid') !== -1, true, 'editorial sub-tabs and segmented evaluation bars styled');
+    }
+  });
+
+  // 15. v26 QA acceptance fixes (P0-P3 items 1-14)
+  test('v26 acceptance fixes: PR edit guard, circumference-only bodyLog, streak badges, XP consistency, URL validation, Epley 1RM, layout & a11y', function () {
+    // Item 14: Shared Epley 1RM helper
+    assertEqual(Calc.calculateEstimated1RM(100, 1), 100, '1RM for 1 rep equals weight');
+    assertEqual(Calc.calculateEstimated1RM(100, 6), 120, '1RM Epley 100kg x 6 = 120kg');
+    assertEqual(Calc.calculateEstimated1RM(0, 8), 0, '1RM zero weight returns 0');
+    assertEqual(Calc.calculateEstimated1RM(80, 0), 0, '1RM zero reps returns 0');
+
+    if (Insights) {
+      // Item 2: Editing an existing PR workout must not re-announce PR
+      var histWorkouts = [
+        { id: 'wo-old', date: '2026-12-01', type: 'strength', name: '杠铃平板卧推', sets: [{ weightKg: 60, reps: 8 }] },
+        { id: 'wo-top', date: '2026-12-04', type: 'strength', name: '杠铃平板卧推', sets: [{ weightKg: 75, reps: 8 }] }
+      ];
+      assertEqual(Insights.detectNewStrengthPR(histWorkouts[1], histWorkouts).isPR, false, 'editing existing highest PR record by id does not re-trigger PR');
+      assertEqual(Insights.detectNewStrengthPR({ id: 'wo-brand-new', date: '2026-12-05', type: 'strength', name: '杠铃平板卧推', sets: [{ weightKg: 80, reps: 8 }] }, histWorkouts, { isEditing: true }).isPR, false, 'isEditing flag suppresses PR alert');
+      assertEqual(Insights.detectNewStrengthPR({ id: 'wo-brand-new', date: '2026-12-05', type: 'strength', name: '杠铃平板卧推', sets: [{ weightKg: 80, reps: 8 }] }, histWorkouts).isPR, true, 'brand-new record exceeding maxWeight still triggers PR');
+      assertEqual(Insights.detectNewStrengthPR({ id: 'wo-brand-new-1rm', date: '2026-12-05', type: 'strength', name: '杠铃平板卧推', sets: [{ weightKg: 75, reps: 10 }] }, histWorkouts).isPR, true, 'brand-new record exceeding est1RM by >0.5kg triggers PR');
+
+      var baseProfile = [{ id: 'p1', effectiveDate: '2026-12-01', gender: 'male', age: 26, heightCm: 176, initialWeightKg: 75, activityFactor: 1.3, goalMode: 'fat_loss', createdAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z' }];
+      function mkState(extra) {
+        return Object.assign({
+          schemaVersion: 1,
+          profileSnapshots: baseProfile,
+          dietLogs: [],
+          dietCompletions: [],
+          workoutLogs: [],
+          bodyLogs: [],
+          sleepLogs: [],
+          waterLogs: [],
+          customFoods: [],
+          customExercises: [],
+          mealCombos: [],
+          workoutTemplates: [],
+          cycleSettings: { mode: 'natural_week', customStartDate: '2026-12-01' }
+        }, extra || {});
+      }
+
+      // Item 3: Circumference-only bodyLog (null or undefined weightKg) must not show null kg or award weight task XP
+      ['nullWeight', 'undefWeight'].forEach(function (mode) {
+        var bRec = mode === 'nullWeight'
+          ? { id: 'b1', date: '2026-12-05', weightKg: null, waistCm: 81.5, updatedAt: '2026-12-05T08:00:00Z' }
+          : { id: 'b1', date: '2026-12-05', waistCm: 81.5, updatedAt: '2026-12-05T08:00:00Z' };
+        var stCirc = mkState({ bodyLogs: [bRec] });
+        var pCirc = Insights.computeProgression('2026-12-05', stCirc);
+        var bodyTask = pCirc.dailyTasks.find(function (t) { return t.id === 'task-body'; });
+        assertEqual(bodyTask.done, false, mode + ': circumference-only record does not complete weight task');
+        assertEqual(bodyTask.progressText.indexOf('null') === -1 && bodyTask.progressText.indexOf('undefined') === -1, true, mode + ': progressText has no null/undefined');
+        assertEqual(bodyTask.progressText, '待记录', mode + ': progressText shows 待记录');
+        assertEqual(pCirc.todayEarnedXp, 0, mode + ': todayEarnedXp is 0');
+        assertEqual(pCirc.totalXp, 0, mode + ': totalXp is 0');
+      });
+
+      // Item 4: Streak badges must require consecutive streakDays, not non-consecutive activeDates
+      var nonConsecState = mkState({
+        waterLogs: [
+          { id: 'w1', date: '2026-12-01', ml: 500 },
+          { id: 'w2', date: '2026-12-03', ml: 500 },
+          { id: 'w3', date: '2026-12-05', ml: 500 }
+        ]
+      });
+      var pNonConsec = Insights.computeProgression('2026-12-05', nonConsecState);
+      assertEqual(pNonConsec.streakDays, 1, 'non-consecutive 3 active days has streakDays=1');
+      assertEqual(pNonConsec.badges.find(function (b) { return b.id === 'b-streak-3'; }).unlocked, false, '3天连击 stays locked on non-consecutive days');
+
+      var consecState = mkState({
+        waterLogs: [
+          { id: 'w1', date: '2026-12-03', ml: 500 },
+          { id: 'w2', date: '2026-12-04', ml: 500 },
+          { id: 'w3', date: '2026-12-05', ml: 500 }
+        ]
+      });
+      var pConsec = Insights.computeProgression('2026-12-05', consecState);
+      assertEqual(pConsec.streakDays, 3, 'consecutive 3 days has streakDays=3');
+      assertEqual(pConsec.badges.find(function (b) { return b.id === 'b-streak-3'; }).unlocked, true, '3天连击 unlocks on 3 consecutive days');
+      assertEqual(pConsec.badges.find(function (b) { return b.id === 'b-streak-7'; }).unlocked, false, '一周自律 stays locked at 3 days');
+
+      // Item 6: XP consistency — (a) unchecked high-protein day, (b) <7h sleep, (c) 2 workouts in one day
+      var stUncheckedPro = mkState({
+        dietLogs: [{ id: 'd1', date: '2026-12-05', mealType: 'lunch', foodId: 'f1', foodName: '鸡胸肉', grams: 500, kcal: 800, proteinG: 155, carbsG: 10, fatG: 12 }]
+      });
+      var pUnchecked = Insights.computeProgression('2026-12-05', stUncheckedPro);
+      var proTaskUnchecked = pUnchecked.dailyTasks.find(function (t) { return t.id === 'task-protein'; });
+      assertEqual(proTaskUnchecked.done, false, 'unchecked high-protein day does not complete protein task');
+      assertEqual(proTaskUnchecked.earnedXp, 0, 'unchecked high-protein day awards 0 protein XP');
+      assertEqual(pUnchecked.todayEarnedXp, 10, 'unchecked high-protein day todayEarnedXp=10 (diet log only)');
+      assertEqual(pUnchecked.totalXp, pUnchecked.todayEarnedXp, 'unchecked high-protein day totalXp equals todayEarnedXp');
+
+      var stCheckedPro = mkState({
+        dietLogs: stUncheckedPro.dietLogs,
+        dietCompletions: [{ id: 'c1', date: '2026-12-05', isComplete: true, updatedAt: '2026-12-05T20:00:00Z' }]
+      });
+      var pChecked = Insights.computeProgression('2026-12-05', stCheckedPro);
+      assertEqual(pChecked.dailyTasks.find(function (t) { return t.id === 'task-protein'; }).done, true, 'checked high-protein day completes protein task');
+      assertEqual(pChecked.todayEarnedXp, 55, 'checked high-protein day awards 30 (diet) + 25 (protein) = 55 XP');
+      assertEqual(pChecked.totalXp, 55, 'checked high-protein day totalXp equals todayEarnedXp');
+
+      var stShortSleep = mkState({
+        sleepLogs: [{ id: 's1', date: '2026-12-05', bedDate: '2026-12-05', wakeDate: '2026-12-05', bedTime: '01:00', wakeTime: '07:00', isMain: true, quality: 3 }]
+      });
+      var pShortSleep = Insights.computeProgression('2026-12-05', stShortSleep);
+      var sleepTaskShort = pShortSleep.dailyTasks.find(function (t) { return t.id === 'task-sleep'; });
+      assertEqual(sleepTaskShort.done, false, '<7h sleep does not mark full sleep task done');
+      assertEqual(sleepTaskShort.earnedXp, 10, '<7h sleep awards partial 10 XP');
+      assertEqual(pShortSleep.todayEarnedXp, 10, '<7h sleep todayEarnedXp=10');
+      assertEqual(pShortSleep.totalXp, 10, '<7h sleep totalXp matches todayEarnedXp');
+
+      var stTwoWorkouts = mkState({
+        workoutLogs: [
+          { id: 'wo1', date: '2026-12-05', type: 'cardio', name: '快走', durationMin: 20, met: 4.3 },
+          { id: 'wo2', date: '2026-12-05', type: 'cardio', name: '骑行', durationMin: 25, met: 6.0 }
+        ]
+      });
+      var pTwoWo = Insights.computeProgression('2026-12-05', stTwoWorkouts);
+      var woTask = pTwoWo.dailyTasks.find(function (t) { return t.id === 'task-workout'; });
+      assertEqual(woTask.done, true, '2 workouts completes workout task');
+      assertEqual(woTask.earnedXp, 35, '2 workouts task awards 35 XP');
+      assertEqual(pTwoWo.todayEarnedXp, 35, '2 workouts todayEarnedXp=35');
+      assertEqual(pTwoWo.totalXp, 35, '2 workouts totalXp matches todayEarnedXp');
+
+      // Item 9: AI Base URL http(s) validation
+      assertEqual(Insights.validateAiBaseUrl('https://api.deepseek.com/v1/').valid, true, 'valid https URL accepted');
+      assertEqual(Insights.validateAiBaseUrl('http://localhost:11434/v1').valid, true, 'valid http URL accepted');
+      assertEqual(Insights.validateAiBaseUrl('javascript:alert(1)').valid, false, 'javascript: URL rejected');
+      assertEqual(Insights.validateAiBaseUrl('file:///etc/passwd').valid, false, 'file: URL rejected');
+      assertEqual(Insights.validateAiBaseUrl('not-a-url').valid, false, 'malformed URL rejected');
+      assertEqual(Insights.validateAiBaseUrl('').valid, false, 'empty URL rejected');
+
+      // Item 13: Unused insight return fields cleaned up
+      var bmiCheck = Insights.computeBmiStatus(176, 75);
+      assertEqual(bmiCheck.thresholds === undefined, true, 'unused bmi.thresholds removed');
+      var loadCheck = Insights.computeTrainingLoad('2026-12-05', stTwoWorkouts);
+      assertEqual(loadCheck.recentStrengthSets === undefined, true, 'unused load.recentStrengthSets removed');
+      assertEqual(pTwoWo.allData.totalCardioKcal === undefined && pTwoWo.allData.totalWorkoutDays === undefined, true, 'unused allData fields removed');
+    }
+
+    // Legacy backup compatibility (no waterLogs / no targetWeightKg)
+    var legacyBackup = {
+      schemaVersion: 1,
+      profileSnapshots: [{ id: 'p1', effectiveDate: '2026-12-01', gender: 'male', age: 26, heightCm: 175, initialWeightKg: 72, activityFactor: 1.3, goalMode: 'maintain', updatedAt: '2026-12-01T00:00:00Z' }],
+      dietLogs: [],
+      dietCompletions: [],
+      workoutLogs: [],
+      bodyLogs: [],
+      sleepLogs: []
+    };
+    assertEqual(Calc.validateBackupPayload(legacyBackup).valid, true, 'legacy backup without waterLogs/targetWeightKg stays valid');
+
+    // Static source checks for Items 1, 5, 7, 8, 9, 10, 11, 12, 13, 14
+    var appSrc = fetchTextSync('../js/app.js');
+    var insSrc = fetchTextSync('../js/insights.js');
+    var chartSrc = fetchTextSync('../js/charts.js');
+    var cssSrc = fetchTextSync('../styles.css');
+    if (appSrc && insSrc && chartSrc && cssSrc) {
+      assertEqual(appSrc.indexOf('var waterOpQueue = Promise.resolve();') !== -1, true, 'Item 1: waterOpQueue serializes rapid clicks');
+      assertEqual(appSrc.indexOf("if (topLvBtn) topLvBtn.style.display = 'none';") !== -1 && appSrc.indexOf('if (Timer) Timer.stop();') !== -1, true, 'Item 5: onboarding hides level chip & stops timer');
+      assertEqual(appSrc.indexOf('jumpToBodyDate(d') !== -1, true, 'Item 7: body detail modal chart points bound');
+      assertEqual(appSrc.indexOf('eff.netKcal != null && eff.netKcal <= 0') !== -1, true, 'Item 8: null netKcal does not highlight deficit segment');
+      assertEqual(appSrc.indexOf('btnClearAiCfg') !== -1 && appSrc.indexOf('clearAiConfig()') !== -1 && appSrc.indexOf('escapeHtml(localSummary)') !== -1, true, 'Item 9: AI clear key, clearAll cleanup, and XSS escaping present');
+      assertEqual(cssSrc.indexOf('@media (max-width: 400px)') !== -1 && cssSrc.indexOf('@media (max-width: 350px)') !== -1, true, 'Item 10: narrow viewport top-bar breakpoints defined');
+      assertEqual(appSrc.indexOf('function bindButtonActivation(') !== -1 && cssSrc.indexOf(':focus-visible') !== -1, true, 'Item 11: keyboard Enter/Space helper and focus-visible ring added');
+      assertEqual(chartSrc.indexOf('class="m-zone" data-inspect-muscle="胸" role="button" tabindex="0"') !== -1, true, 'Item 11: muscle map zones have role=button and tabindex=0');
+      assertEqual(appSrc.indexOf('[data-quick]') === -1 && appSrc.indexOf('[data-del-diet]') === -1 && appSrc.indexOf('[data-del-workout]') === -1 && appSrc.indexOf('[data-del-sleep]') === -1 && appSrc.indexOf("(!cfg.apiKey ? '' : '')") === -1, true, 'Item 12: dead DOM event bindings and no-op ternary removed');
+      assertEqual(cssSrc.indexOf('.brand-dot') === -1 && cssSrc.indexOf('.demo-pill') === -1, true, 'Item 12: unused .brand-dot and .demo-pill CSS removed');
+      assertEqual(insSrc.indexOf('1 + reps / 30') === -1 && insSrc.indexOf('1 + pr / 30') === -1 && insSrc.indexOf('Calc.calculateEstimated1RM(') !== -1, true, 'Item 14: insights.js uses shared Calc.calculateEstimated1RM helper');
     }
   });
 

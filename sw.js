@@ -1,4 +1,4 @@
-const CACHE_NAME = 'fitpulse-v1-shell-25';
+const CACHE_NAME = 'fitpulse-v1-shell-26';
 const SHELL_ASSETS = [
   './',
   './index.html',

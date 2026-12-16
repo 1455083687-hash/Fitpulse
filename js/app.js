@@ -14,8 +14,8 @@
   var Timer = window.FitTimer;
   var Insights = window.FitInsights;
 
-  var APP_VERSION = 'v25';
-  var APP_CACHE_NAME = 'fitpulse-v1-shell-25';
+  var APP_VERSION = 'v26';
+  var APP_CACHE_NAME = 'fitpulse-v1-shell-26';
 
   var MEAL_LABELS = {
     breakfast: '早餐',
@@ -403,6 +403,10 @@
   // ONBOARDING (when IndexedDB has no profile yet)
   // =========================================================================
   function renderOnboarding() {
+    var topLvBtn = document.getElementById('btnTopLevel');
+    if (topLvBtn) topLvBtn.style.display = 'none';
+    if (Timer) Timer.stop();
+    if (restTimerPill) restTimerPill.hidden = true;
     dateNavBar.style.display = 'none';
     if (weekStrip) weekStrip.style.display = 'none';
     if (tabDockWrap) tabDockWrap.style.display = 'none';
@@ -677,6 +681,49 @@
     } catch (_) {}
   }
 
+  function clearAiConfig() {
+    try {
+      localStorage.removeItem('fitpulse-ai-config');
+    } catch (_) {}
+  }
+
+  function hasValidWeight(b) {
+    return Boolean(b && typeof b.weightKg === 'number' && Number.isFinite(b.weightKg) && b.weightKg > 0);
+  }
+
+  function formatBodyCircSummary(b) {
+    if (!b) return [];
+    var circ = [];
+    if (b.waistCm) circ.push('腰 ' + b.waistCm);
+    if (b.chestCm) circ.push('胸 ' + b.chestCm);
+    if (b.hipCm) circ.push('臀 ' + b.hipCm);
+    if (b.leftArmCm || b.rightArmCm) circ.push('臂 ' + (b.leftArmCm || '-') + '/' + (b.rightArmCm || '-'));
+    else if (b.armCm) circ.push('臂 ' + b.armCm);
+    if (b.leftThighCm || b.rightThighCm) circ.push('腿 ' + (b.leftThighCm || '-') + '/' + (b.rightThighCm || '-'));
+    else if (b.thighCm) circ.push('腿 ' + b.thighCm);
+    return circ;
+  }
+
+  function bindButtonActivation(el, handler) {
+    if (!el || typeof handler !== 'function') return;
+    el.addEventListener('click', handler);
+    if (el.tagName && el.tagName.toLowerCase() === 'button') return;
+    el.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        handler(e);
+      } else if (e.key === ' ') {
+        e.preventDefault();
+      }
+    });
+    el.addEventListener('keyup', function (e) {
+      if (e.key === ' ') {
+        e.preventDefault();
+        handler(e);
+      }
+    });
+  }
+
   function captureProgressionSnapshot() {
     if (!Insights || !appState) return null;
     return Insights.computeProgression(ui.todayDate, appState, appStateIndex);
@@ -714,38 +761,49 @@
     }
   }
 
-  function adjustWaterMl(deltaMl) {
-    var beforeProg = captureProgressionSnapshot();
-    var targetDate = ui.activeDate;
-    var existing = (appState.waterLogs || []).find(function (w) { return w.date === targetDate; }) || null;
-    var prevMl = existing ? (Number(existing.ml) || 0) : 0;
-    var nextMl = Math.max(0, Math.min(8000, prevMl + deltaMl));
-    if (nextMl === prevMl) return;
+  var waterOpQueue = Promise.resolve();
 
-    var ts = nowIso();
-    var rec = {
-      id: existing ? existing.id : ('water-' + targetDate),
-      date: targetDate,
-      ml: nextMl,
-      createdAt: existing ? existing.createdAt : ts,
-      updatedAt: ts
-    };
-    DB.putRecord(dbConn, 'waterLogs', rec)
-      .then(reloadFromDB)
-      .then(function () {
-        var label = deltaMl > 0 ? ('已喝水 +' + deltaMl + ' ml（当日 ' + nextMl + ' ml）') : ('已调整饮水 ' + deltaMl + ' ml');
-        announcePositiveFeedback(beforeProg, label, {
-          toastOpts: {
-            actionLabel: '撤销',
-            onAction: function () {
-              var restoreP = prevMl > 0
-                ? DB.putRecord(dbConn, 'waterLogs', Object.assign({}, rec, { ml: prevMl, updatedAt: nowIso() }))
-                : DB.deleteRecord(dbConn, 'waterLogs', rec.id);
-              restoreP.then(reloadFromDB).then(function () { showToast('已撤销饮水变动'); });
+  function adjustWaterMl(deltaMl) {
+    var targetDate = ui.activeDate;
+    waterOpQueue = waterOpQueue.then(function () {
+      var beforeProg = captureProgressionSnapshot();
+      var existing = (appState.waterLogs || []).find(function (w) { return w.date === targetDate; }) || null;
+      var prevMl = existing ? (Number(existing.ml) || 0) : 0;
+      var nextMl = Math.max(0, Math.min(8000, prevMl + deltaMl));
+      var appliedDelta = nextMl - prevMl;
+      if (appliedDelta === 0) return;
+
+      var ts = nowIso();
+      var rec = {
+        id: existing ? existing.id : ('water-' + targetDate),
+        date: targetDate,
+        ml: nextMl,
+        createdAt: existing ? existing.createdAt : ts,
+        updatedAt: ts
+      };
+      return DB.putRecord(dbConn, 'waterLogs', rec)
+        .then(reloadFromDB)
+        .then(function () {
+          var label = appliedDelta > 0 ? ('已喝水 +' + appliedDelta + ' ml（当日 ' + nextMl + ' ml）') : ('已调整饮水 ' + appliedDelta + ' ml');
+          announcePositiveFeedback(beforeProg, label, {
+            toastOpts: {
+              actionLabel: '撤销',
+              onAction: function () {
+                waterOpQueue = waterOpQueue.then(function () {
+                  var curRec = (appState.waterLogs || []).find(function (w) { return w.date === targetDate; }) || rec;
+                  var curMl = curRec ? (Number(curRec.ml) || 0) : nextMl;
+                  var restoredMl = Math.max(0, Math.min(8000, curMl - appliedDelta));
+                  var restoreP = restoredMl > 0
+                    ? DB.putRecord(dbConn, 'waterLogs', Object.assign({}, curRec, { ml: restoredMl, updatedAt: nowIso() }))
+                    : DB.deleteRecord(dbConn, 'waterLogs', curRec.id);
+                  return restoreP.then(reloadFromDB).then(function () { showToast('已撤销饮水变动'); });
+                }).catch(function () {});
+              }
             }
-          }
+          });
         });
-      });
+    }).catch(function () {});
+    return waterOpQueue;
   }
 
   function renderAiInsightCardHtml(insight) {
@@ -775,7 +833,8 @@
         '</div>' +
       '</div>' +
       '<div class="form-field">' +
-        '<label>可选 · 真 AI 深度探查（仅本机保存，不写入备份）</label>' +
+        '<label for="aiPromptInput">可选 · 外部 AI 深度探查</label>' +
+        '<div class="card-subtitle" style="margin-bottom:4px">发起探查时，你的提问与近 7 天体重/BMI/饮食/训练/睡眠摘要会发送到下方配置的外部 AI 接口；API Key 仅存于本机浏览器，不写入导出备份。</div>' +
         '<input class="input" id="aiPromptInput" placeholder="想问教练的问题（选填，如：今晚怎么补齐蛋白？）" />' +
       '</div>' +
       '<div class="chip-row" id="aiQuickPrompts">' +
@@ -783,13 +842,16 @@
         '<button type="button" class="chip" data-aiq="结合近 7 天训练与肌群分布，下次练什么？">下次练什么部位？</button>' +
         '<button type="button" class="chip" data-aiq="结合近期体重与睡眠，给出一条减脂调整建议。">近期趋势复盘</button>' +
       '</div>' +
-      '<details class="weekly-circ-box"' + (!cfg.apiKey ? '' : '') + '>' +
-        '<summary><span>AI 接口配置（DeepSeek / OpenAI 兼容）</span><span class="badge ' + (cfg.apiKey ? 'badge-teal' : 'badge-muted') + '">' + (cfg.apiKey ? '已配置' : '未配置') + '</span></summary>' +
+      '<details class="weekly-circ-box">' +
+        '<summary><span>AI 接口配置（DeepSeek / OpenAI 兼容）</span><span class="badge ' + (cfg.apiKey ? 'badge-teal' : 'badge-muted') + '" id="aiCfgStatusBadge">' + (cfg.apiKey ? '已配置' : '未配置') + '</span></summary>' +
         '<div class="weekly-circ-inner" style="display:flex;flex-direction:column;gap:8px">' +
-          '<div class="form-field"><label>接口地址 (Base URL)</label><input class="input" id="aiBaseUrl" value="' + escapeHtml(cfg.baseUrl || 'https://api.deepseek.com/v1') + '" placeholder="https://api.deepseek.com/v1" /></div>' +
-          '<div class="form-field"><label>模型名称</label><input class="input" id="aiModel" value="' + escapeHtml(cfg.model || 'deepseek-chat') + '" placeholder="deepseek-chat" /></div>' +
-          '<div class="form-field"><label>API Key（仅存本机浏览器）</label><input class="input" id="aiApiKey" type="password" value="' + escapeHtml(cfg.apiKey || '') + '" placeholder="sk-..." /></div>' +
-          '<button type="button" class="btn btn-secondary btn-sm" id="btnSaveAiCfg">保存接口配置</button>' +
+          '<div class="form-field"><label for="aiBaseUrl">接口地址 (Base URL，仅支持 http/https)</label><input class="input" id="aiBaseUrl" value="' + escapeHtml(cfg.baseUrl || 'https://api.deepseek.com/v1') + '" placeholder="https://api.deepseek.com/v1" /></div>' +
+          '<div class="form-field"><label for="aiModel">模型名称</label><input class="input" id="aiModel" value="' + escapeHtml(cfg.model || 'deepseek-chat') + '" placeholder="deepseek-chat" /></div>' +
+          '<div class="form-field"><label for="aiApiKey">API Key（仅存本机浏览器，不写入备份）</label><input class="input" id="aiApiKey" type="password" value="' + escapeHtml(cfg.apiKey || '') + '" placeholder="sk-..." /></div>' +
+          '<div class="row-gap">' +
+            '<button type="button" class="btn btn-secondary btn-sm" style="flex:1" id="btnSaveAiCfg">保存接口配置</button>' +
+            '<button type="button" class="btn btn-secondary btn-sm" id="btnClearAiCfg">清除 API Key</button>' +
+          '</div>' +
         '</div>' +
       '</details>' +
       '<button type="button" class="btn btn-primary btn-block" id="btnRunAiProbe">✦ 发起深度探查</button>' +
@@ -799,6 +861,7 @@
       var promptEl = root.querySelector('#aiPromptInput');
       var resEl = root.querySelector('#aiProbeResult');
       var runBtn = root.querySelector('#btnRunAiProbe');
+      var statusBadge = root.querySelector('#aiCfgStatusBadge');
 
       root.querySelectorAll('#aiQuickPrompts button').forEach(function (ch) {
         ch.addEventListener('click', function () { promptEl.value = ch.dataset.aiq; });
@@ -812,21 +875,52 @@
         };
       }
 
+      function syncCfgBadge(hasKey) {
+        if (!statusBadge) return;
+        statusBadge.textContent = hasKey ? '已配置' : '未配置';
+        statusBadge.className = 'badge ' + (hasKey ? 'badge-teal' : 'badge-muted');
+      }
+
       root.querySelector('#btnSaveAiCfg').addEventListener('click', function () {
-        saveAiConfig(readCfg());
+        var nextCfg = readCfg();
+        var urlCheck = Insights.validateAiBaseUrl(nextCfg.baseUrl);
+        if (!urlCheck.valid) {
+          showToast(urlCheck.error);
+          return;
+        }
+        nextCfg.baseUrl = urlCheck.normalized;
+        saveAiConfig(nextCfg);
+        syncCfgBadge(Boolean(nextCfg.apiKey));
         showToast('AI 接口配置已保存在本机');
+        render();
+      });
+
+      root.querySelector('#btnClearAiCfg').addEventListener('click', function () {
+        clearAiConfig();
+        var keyEl = root.querySelector('#aiApiKey');
+        if (keyEl) keyEl.value = '';
+        syncCfgBadge(false);
+        showToast('已清除本机保存的 AI API Key');
         render();
       });
 
       runBtn.addEventListener('click', function () {
         var curCfg = readCfg();
-        saveAiConfig(curCfg);
         if (!curCfg.apiKey) {
-          resEl.innerHTML = '<div class="ai-reply-box">尚未填入外部 API Key，已基于本地数据为你整理重点：\n' +
+          var localSummary = '尚未填入外部 API Key，已基于本地数据为你整理重点：\n' +
             local.bullets.map(function (b, i) { return (i + 1) + '. ' + b; }).join('\n') +
-            '\n\n提示：展开上方「AI 接口配置」填入 DeepSeek / OpenAI Key 后即可实时调用大模型深度问答。</div>';
+            '\n\n提示：展开上方「AI 接口配置」填入 DeepSeek / OpenAI Key 后即可实时调用大模型深度问答。';
+          resEl.innerHTML = '<div class="ai-reply-box">' + escapeHtml(localSummary) + '</div>';
           return;
         }
+        var urlCheck = Insights.validateAiBaseUrl(curCfg.baseUrl);
+        if (!urlCheck.valid) {
+          resEl.innerHTML = '<div class="alert-box alert-rose">' + escapeHtml(urlCheck.error) + '</div>';
+          return;
+        }
+        curCfg.baseUrl = urlCheck.normalized;
+        saveAiConfig(curCfg);
+        syncCfgBadge(true);
         runBtn.disabled = true;
         runBtn.textContent = '正在探查分析中...';
         resEl.innerHTML = '<div class="card-subtitle">正在结合你近 7 天记录生成定制建议...</div>';
@@ -874,8 +968,11 @@
         '<div class="row-between" style="margin-bottom:6px"><strong style="font-size:13.5px">每日动力任务</strong><span class="card-subtitle num">今日已获 +' + prog.todayEarnedXp + ' 成长值</span></div>' +
         '<div class="item-list">' +
           prog.dailyTasks.map(function (tk) {
+            var xpMeta = (tk.earnedXp > 0 && !tk.done)
+              ? ('已获 +' + tk.earnedXp + '/' + tk.xp + ' 成长值')
+              : ('+' + tk.xp + ' 成长值');
             return '<div class="item-row">' +
-              '<div class="item-main"><div class="item-title">' + escapeHtml(tk.title) + '</div><div class="item-meta num">+' + tk.xp + ' 成长值 · ' + escapeHtml(tk.progressText) + '</div></div>' +
+              '<div class="item-main"><div class="item-title">' + escapeHtml(tk.title) + '</div><div class="item-meta num">' + xpMeta + ' · ' + escapeHtml(tk.progressText) + '</div></div>' +
               '<button type="button" class="btn ' + (tk.done ? 'btn-secondary' : 'btn-primary') + ' btn-sm" data-task-go="' + escapeHtml(tk.nav) + '"' + (tk.done ? ' disabled style="opacity:0.65"' : '') + '>' + (tk.done ? '已达成 ✓' : '去完成') + '</button>' +
             '</div>';
           }).join('') +
@@ -931,7 +1028,7 @@
         ? '<div class="empty-state">近 ' + spanDays + ' 天尚未训练「' + escapeHtml(muscleName) + '」，点击下方按钮去记录</div>'
         : '<div class="item-list">' + matched.slice(0, 10).map(function (w) {
             var vol = Calc.calculateStrengthVolume(w.sets, w.isUnilateral);
-            return '<div class="item-row item-row-tap" data-jump-mdate="' + escapeHtml(w.date) + '">' +
+            return '<div class="item-row item-row-tap" data-jump-mdate="' + escapeHtml(w.date) + '" role="button" tabindex="0">' +
               '<div class="item-main"><div class="item-title">' + escapeHtml(w.name) + '</div><div class="item-meta num">' + escapeHtml(w.date.slice(5).replace('-', '/')) + ' · ' + (w.sets || []).length + ' 组 · 容量 ' + vol + ' kg</div></div>' +
               '<span class="row-chevron">›</span>' +
             '</div>';
@@ -943,7 +1040,7 @@
         openAddWorkoutSheet(null, muscleName);
       });
       root.querySelectorAll('[data-jump-mdate]').forEach(function (row) {
-        row.addEventListener('click', function () {
+        bindButtonActivation(row, function () {
           ui.activeDate = row.dataset.jumpMdate;
           closeSheet();
           switchTab('workout');
@@ -958,7 +1055,7 @@
     var bmi = Insights.computeBmiStatus(prof.heightCm, sum.effectiveWeightKg);
     var targetW = typeof prof.targetWeightKg === 'number' && prof.targetWeightKg >= 25 ? prof.targetWeightKg : null;
     var wtTrend = Calc.getWeightTrendPoints(appState.bodyLogs, ui.activeDate, ui.bodyDetailRange);
-    var recentBodies = (appState.bodyLogs || []).slice().sort(function (a, b) { return a.date < b.date ? 1 : -1; });
+    var recentBodies = (appState.bodyLogs || []).filter(hasValidWeight).slice().sort(function (a, b) { return a.date < b.date ? 1 : -1; });
 
     var html = '' +
       '<div class="metric-4grid">' +
@@ -991,7 +1088,7 @@
         (recentBodies.length === 0
           ? '<div class="empty-state">暂无体重记录</div>'
           : '<div class="item-list">' + recentBodies.slice(0, 6).map(function (b) {
-              return '<div class="item-row item-row-tap" data-bd-jump="' + escapeHtml(b.date) + '">' +
+              return '<div class="item-row item-row-tap" data-bd-jump="' + escapeHtml(b.date) + '" role="button" tabindex="0">' +
                 '<div class="item-main"><div class="item-title num">' + escapeHtml(b.weightKg) + ' kg' + (b.bodyFatPct != null ? ' <span class="badge badge-muted">体脂 ' + escapeHtml(b.bodyFatPct) + '%</span>' : '') + '</div></div>' +
                 '<span class="card-subtitle num">' + escapeHtml(b.date.slice(5).replace('-', '/')) + ' ›</span>' +
               '</div>';
@@ -1003,18 +1100,29 @@
       '</div>';
 
     openSheet('身高体重详情', html, function (root) {
+      function jumpToBodyDate(targetDate, toastLabel) {
+        if (!targetDate) return;
+        ui.activeDate = targetDate;
+        ui.recordsSubTab = 'body';
+        closeSheet();
+        switchTab('records');
+        if (toastLabel) showToast(toastLabel);
+      }
       root.querySelectorAll('#bdRangePills button').forEach(function (b) {
         b.addEventListener('click', function () {
           ui.bodyDetailRange = Number(b.dataset.bdr) || 30;
           openBodyWeightDetailSheet();
         });
       });
+      root.querySelectorAll('[data-chart-date]').forEach(function (hit) {
+        bindButtonActivation(hit, function () {
+          var d = hit.getAttribute('data-chart-date');
+          jumpToBodyDate(d, '已跳转至 ' + d + ' 体重记录');
+        });
+      });
       root.querySelectorAll('[data-bd-jump]').forEach(function (row) {
-        row.addEventListener('click', function () {
-          ui.activeDate = row.dataset.bdJump;
-          ui.recordsSubTab = 'body';
-          closeSheet();
-          switchTab('records');
+        bindButtonActivation(row, function () {
+          jumpToBodyDate(row.dataset.bdJump);
         });
       });
       root.querySelector('#btnBdEditTarget').addEventListener('click', function () {
@@ -1031,7 +1139,7 @@
   // =========================================================================
   // TAB 1: TODAY (Editorial 3-View: 今日概览 / 身体能力 / 全部数据)
   // =========================================================================
-  function renderTodayTab() {
+  function renderTodayTab(cachedProg) {
     var subTabBar = '' +
       '<div class="today-sub-tabs" id="todaySubTabs">' +
         '<button type="button" class="today-sub-btn ' + (ui.todaySubTab === 'overview' ? 'active' : '') + '" data-tsub="overview">今日概览</button>' +
@@ -1043,13 +1151,13 @@
       return subTabBar + renderTodayCapabilityView();
     }
     if (ui.todaySubTab === 'alldata') {
-      return subTabBar + renderTodayAllDataView();
+      return subTabBar + renderTodayAllDataView(cachedProg);
     }
 
     var insight = Insights.generateInsights('overview', ui.activeDate, appState, appStateIndex);
     var scores = insight.scores;
     var summary = scores.summary;
-    var prog = Insights.computeProgression(ui.todayDate, appState, appStateIndex);
+    var prog = cachedProg || Insights.computeProgression(ui.todayDate, appState, appStateIndex);
     var t = summary.targets;
     var goalInfo = Calc.GOAL_DEFAULTS[summary.profile.goalMode] || Calc.GOAL_DEFAULTS.maintain;
 
@@ -1245,14 +1353,14 @@
         '<div class="card-header"><h2 class="card-title">减脂 / 增肌效率</h2><span class="card-subtitle">本周期净热量</span></div>' +
         '<div class="row-between" style="margin-bottom:8px">' +
           '<strong class="num" style="font-size:24px">' + (eff.netKcal != null ? (eff.netKcal > 0 ? '+' : '') + eff.netKcal : '--') + ' <small style="font-size:12px;color:var(--text-muted);font-weight:500">kcal</small></strong>' +
-          '<span class="badge badge-teal">' + escapeHtml(eff.label) + '</span>' +
+          '<span class="badge ' + (eff.netKcal == null ? 'badge-muted' : (eff.netKcal > 250 ? 'badge-rose' : 'badge-teal')) + '">' + escapeHtml(eff.label) + '</span>' +
         '</div>' +
         '<div class="seg-bar-wrap">' +
           '<div class="seg-bar-grid cols-2">' +
-            '<span class="seg-cell c-rose ' + (eff.netKcal > 0 ? 'active' : '') + '"></span>' +
-            '<span class="seg-cell c-teal ' + (eff.netKcal <= 0 ? 'active' : '') + '"></span>' +
+            '<span class="seg-cell c-rose ' + (eff.netKcal != null && eff.netKcal > 0 ? 'active' : '') + '"></span>' +
+            '<span class="seg-cell c-teal ' + (eff.netKcal != null && eff.netKcal <= 0 ? 'active' : '') + '"></span>' +
           '</div>' +
-          '<div class="seg-pointer" style="left:' + eff.markerPct + '%"></div>' +
+          (eff.netKcal != null ? '<div class="seg-pointer" style="left:' + eff.markerPct + '%"></div>' : '') +
           '<div class="seg-labels cols-2"><span>增重方向（盈余）</span><span>减脂方向（缺口）</span></div>' +
         '</div>' +
         '<div class="eval-foot"><div class="eval-foot-text">' + escapeHtml(eff.desc) + '</div></div>' +
@@ -1300,8 +1408,8 @@
       '</section>' : '');
   }
 
-  function renderTodayAllDataView() {
-    var prog = Insights.computeProgression(ui.todayDate, appState, appStateIndex);
+  function renderTodayAllDataView(cachedProg) {
+    var prog = cachedProg || Insights.computeProgression(ui.todayDate, appState, appStateIndex);
     var ad = prog.allData;
 
     var timeline = [];
@@ -1316,8 +1424,21 @@
     }
     if (ui.allDataFilter === 'all' || ui.allDataFilter === 'body') {
       (appState.bodyLogs || []).forEach(function (b) {
-        if (b.weightKg == null) return;
-        timeline.push({ date: b.date, title: '体重 ' + b.weightKg + ' kg', sub: b.bodyFatPct != null ? '体脂 ' + b.bodyFatPct + '%' : '身体记录', isPr: false, tab: 'body' });
+        var circ = formatBodyCircSummary(b);
+        if (hasValidWeight(b)) {
+          var subParts = [];
+          if (b.bodyFatPct != null) subParts.push('体脂 ' + b.bodyFatPct + '%');
+          if (circ.length) subParts.push(circ.join(' · ') + ' cm');
+          timeline.push({ date: b.date, title: '体重 ' + b.weightKg + ' kg', sub: subParts.length ? subParts.join(' · ') : '身体记录', isPr: false, tab: 'body' });
+        } else if (b.bodyFatPct != null || circ.length > 0) {
+          timeline.push({
+            date: b.date,
+            title: b.bodyFatPct != null ? ('体脂 ' + b.bodyFatPct + '%') : '围度记录',
+            sub: circ.length ? (circ.join(' · ') + ' cm') : '身体记录',
+            isPr: false,
+            tab: 'body'
+          });
+        }
       });
     }
     if (ui.allDataFilter === 'all' || ui.allDataFilter === 'sleep') {
@@ -1344,7 +1465,7 @@
         (prog.prList.length === 0
           ? '<div class="empty-state">记录力量训练后自动生成 PR 荣誉墙</div>'
           : '<div class="item-list">' + prog.prList.slice(0, 10).map(function (p) {
-              return '<div class="item-row item-row-tap" data-ad-jump-date="' + escapeHtml(p.date) + '" data-ad-jump-tab="workout">' +
+              return '<div class="item-row item-row-tap" data-ad-jump-date="' + escapeHtml(p.date) + '" data-ad-jump-tab="workout" role="button" tabindex="0">' +
                 '<div class="item-main"><div class="item-title">' + escapeHtml(p.name) + ' <span class="pr-tag">《PR》</span></div><div class="item-meta num">' + escapeHtml(p.date.slice(5).replace('-', '/')) + ' · 估测 1RM ' + p.est1RM + ' kg</div></div>' +
                 '<div class="item-right"><div style="text-align:right"><strong class="num">' + p.maxWeightKg + ' kg</strong><div style="font-size:10.5px;color:var(--text-muted)" class="num">容量 ' + p.volumeKg + ' kg</div></div><span class="row-chevron">›</span></div>' +
               '</div>';
@@ -1364,7 +1485,7 @@
         (timeline.length === 0
           ? '<div class="empty-state">暂无历史记录</div>'
           : '<div class="item-list">' + timeline.slice(0, 16).map(function (row) {
-              return '<div class="item-row item-row-tap" data-ad-jump-date="' + escapeHtml(row.date) + '" data-ad-jump-tab="' + escapeHtml(row.tab) + '">' +
+              return '<div class="item-row item-row-tap" data-ad-jump-date="' + escapeHtml(row.date) + '" data-ad-jump-tab="' + escapeHtml(row.tab) + '" role="button" tabindex="0">' +
                 '<div class="item-main"><div class="item-title">' + escapeHtml(row.title) + (row.isPr ? ' <span class="pr-tag">《PR》</span>' : '') + '</div><div class="item-meta num">' + escapeHtml(row.sub) + '</div></div>' +
                 '<span class="card-subtitle num">' + escapeHtml(row.date.slice(5).replace('-', '/')) + ' ›</span>' +
               '</div>';
@@ -2078,7 +2199,7 @@
           }
           var hasDropSet = w.type === 'strength' && Array.isArray(w.sets) && w.sets.some(function (s) { return Boolean(s.isDrop); });
           var isPrWo = prIdMap[w.id] === true;
-          return '<div class="item-row item-row-tap" data-edit-workout="' + escapeHtml(w.id) + '">' +
+          return '<div class="item-row item-row-tap" data-edit-workout="' + escapeHtml(w.id) + '" role="button" tabindex="0">' +
             '<div class="item-main">' +
               '<div class="item-title">' +
                 escapeHtml(w.name) +
@@ -2590,7 +2711,7 @@
           updatedAt: ts
         };
         var beforeProg = captureProgressionSnapshot();
-        var prInfo = Insights.detectNewStrengthPR(rec, appState.workoutLogs || []);
+        var prInfo = isEditing ? { isPR: false } : Insights.detectNewStrengthPR(rec, appState.workoutLogs || [], { isEditing: false });
         DB.putRecord(dbConn, 'workoutLogs', rec)
           .then(function () { closeSheet(); return reloadFromDB(); })
           .then(function () {
@@ -2966,17 +3087,10 @@
         (recentBodies.length === 0
           ? '<div class="empty-state">暂无身体记录</div>'
           : '<div class="item-list">' + recentBodies.map(function (b) {
-              var circ = [];
-              if (b.waistCm) circ.push('腰 ' + b.waistCm);
-              if (b.chestCm) circ.push('胸 ' + b.chestCm);
-              if (b.hipCm) circ.push('臀 ' + b.hipCm);
-              if (b.leftArmCm || b.rightArmCm) circ.push('臂 ' + (b.leftArmCm || '-') + '/' + (b.rightArmCm || '-'));
-              else if (b.armCm) circ.push('臂 ' + b.armCm);
-              if (b.leftThighCm || b.rightThighCm) circ.push('腿 ' + (b.leftThighCm || '-') + '/' + (b.rightThighCm || '-'));
-              else if (b.thighCm) circ.push('腿 ' + b.thighCm);
-              return '<div class="item-row item-row-tap" data-jump-body-date="' + escapeHtml(b.date) + '">' +
+              var circ = formatBodyCircSummary(b);
+              return '<div class="item-row item-row-tap" data-jump-body-date="' + escapeHtml(b.date) + '" role="button" tabindex="0">' +
                 '<div class="item-main">' +
-                  '<div class="item-title num">' + escapeHtml(b.date) + ' · <strong>' + (b.weightKg != null ? escapeHtml(b.weightKg) + ' kg' : '—') + '</strong>' + (b.bodyFatPct != null ? ' <span class="badge badge-muted">体脂 ' + escapeHtml(b.bodyFatPct) + '%</span>' : '') + '</div>' +
+                  '<div class="item-title num">' + escapeHtml(b.date) + ' · <strong>' + (hasValidWeight(b) ? escapeHtml(b.weightKg) + ' kg' : (circ.length ? '围度记录' : '—')) + '</strong>' + (b.bodyFatPct != null ? ' <span class="badge badge-muted">体脂 ' + escapeHtml(b.bodyFatPct) + '%</span>' : '') + '</div>' +
                   (circ.length ? '<div class="item-meta num">' + escapeHtml(circ.join(' · ')) + ' cm</div>' : '') +
                 '</div>' +
                 '<button type="button" class="icon-del" data-del-body="' + escapeHtml(b.id) + '" title="删除">✕</button>' +
@@ -3045,7 +3159,7 @@
               var dateSpanText = resolved.bedDate !== resolved.wakeDate
                 ? resolved.bedDate.slice(5).replace('-', '/') + ' ' + s.bedTime + ' → ' + resolved.wakeDate.slice(5).replace('-', '/') + ' ' + s.wakeTime
                 : resolved.wakeDate.slice(5).replace('-', '/') + ' ' + s.bedTime + ' → ' + s.wakeTime;
-              return '<div class="item-row item-row-tap" data-edit-sleep="' + escapeHtml(s.id) + '">' +
+              return '<div class="item-row item-row-tap" data-edit-sleep="' + escapeHtml(s.id) + '" role="button" tabindex="0">' +
                 '<div class="item-main">' +
                   '<div class="item-title num">' + escapeHtml(dateSpanText) + ' · ' + formatDuration(dur) +
                     ' <span class="badge ' + (s.isMain ? 'badge-indigo' : 'badge-muted') + '">' + (s.isMain ? '主睡' : '小睡') + '</span>' +
@@ -3637,7 +3751,7 @@
     });
 
     var progStripBtn = document.getElementById('btnTodayProgStrip');
-    if (progStripBtn) progStripBtn.addEventListener('click', openLevelTasksSheet);
+    if (progStripBtn) bindButtonActivation(progStripBtn, openLevelTasksSheet);
 
     mainView.querySelectorAll('[data-ring-nav]').forEach(function (btn) {
       btn.addEventListener('click', function () {
@@ -3662,7 +3776,7 @@
 
     ['btnOpenBodyDetail', 'btnCapBodyDetail', 'btnRecBodyDetail'].forEach(function (id) {
       var el = document.getElementById(id);
-      if (el) el.addEventListener('click', openBodyWeightDetailSheet);
+      if (el) bindButtonActivation(el, openBodyWeightDetailSheet);
     });
 
     mainView.querySelectorAll('#muscleRangeTabs button').forEach(function (btn) {
@@ -3673,7 +3787,7 @@
     });
 
     mainView.querySelectorAll('[data-inspect-muscle]').forEach(function (el) {
-      el.addEventListener('click', function () {
+      bindButtonActivation(el, function () {
         if (el.dataset.inspectMuscle) openMuscleDetailSheet(el.dataset.inspectMuscle);
       });
     });
@@ -3686,7 +3800,7 @@
     });
 
     mainView.querySelectorAll('[data-ad-jump-date]').forEach(function (row) {
-      row.addEventListener('click', function () {
+      bindButtonActivation(row, function () {
         ui.activeDate = row.dataset.adJumpDate;
         var destTab = row.dataset.adJumpTab;
         if (destTab === 'body') { ui.recordsSubTab = 'body'; switchTab('records'); }
@@ -3703,27 +3817,7 @@
         var dest = el.dataset.bentoNav;
         if (dest === 'workout') {
           switchTab('workout');
-        } else if (dest === 'body') {
-          ui.recordsSubTab = 'body';
-          switchTab('records');
         } else if (dest === 'sleep') {
-          ui.recordsSubTab = 'sleep';
-          switchTab('records');
-        }
-      });
-    });
-
-    mainView.querySelectorAll('[data-quick]').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        var target = btn.dataset.quick;
-        if (target === 'diet') {
-          openAddFoodSheet(Calc.suggestMealTypeByHour(new Date().getHours()));
-        } else if (target === 'workout') {
-          openAddWorkoutSheet();
-        } else if (target === 'body') {
-          ui.recordsSubTab = 'body';
-          switchTab('records');
-        } else if (target === 'sleep') {
           ui.recordsSubTab = 'sleep';
           switchTab('records');
         }
@@ -3736,7 +3830,7 @@
     });
 
     mainView.querySelectorAll('[data-edit-diet]').forEach(function (btn) {
-      btn.addEventListener('click', function () {
+      bindButtonActivation(btn, function () {
         var item = appState.dietLogs.find(function (x) { return x.id === btn.dataset.editDiet; });
         if (item) openEditDietSheet(item);
       });
@@ -3748,13 +3842,6 @@
 
     var manageComboBtn = document.getElementById('btnManageCombos');
     if (manageComboBtn) manageComboBtn.addEventListener('click', openManageCombosSheet);
-
-    mainView.querySelectorAll('[data-del-diet]').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        var rec = appState.dietLogs.find(function (x) { return x.id === btn.dataset.delDiet; });
-        if (rec) deleteRecordWithUndo('dietLogs', rec, '已删除饮食记录', false);
-      });
-    });
 
     mainView.querySelectorAll('[data-copy-yesterday]').forEach(function (btn) {
       btn.addEventListener('click', function () {
@@ -3866,16 +3953,9 @@
     });
 
     mainView.querySelectorAll('[data-edit-workout]').forEach(function (btn) {
-      btn.addEventListener('click', function () {
+      bindButtonActivation(btn, function () {
         var wo = appState.workoutLogs.find(function (x) { return x.id === btn.dataset.editWorkout; });
         if (wo) openAddWorkoutSheet(wo);
-      });
-    });
-
-    mainView.querySelectorAll('[data-del-workout]').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        var wo = appState.workoutLogs.find(function (x) { return x.id === btn.dataset.delWorkout; });
-        if (wo) deleteRecordWithUndo('workoutLogs', wo, '已删除训练记录', false);
       });
     });
 
@@ -3986,8 +4066,8 @@
     }
 
     mainView.querySelectorAll('[data-jump-body-date]').forEach(function (row) {
-      row.addEventListener('click', function (e) {
-        if (e.target && e.target.closest('[data-del-body]')) return;
+      bindButtonActivation(row, function (e) {
+        if (e.target && e.target.closest && e.target.closest('[data-del-body]')) return;
         ui.activeDate = row.dataset.jumpBodyDate;
         render();
         if (mainView) mainView.scrollTop = 0;
@@ -4098,16 +4178,9 @@
     }
 
     mainView.querySelectorAll('[data-edit-sleep]').forEach(function (btn) {
-      btn.addEventListener('click', function () {
+      bindButtonActivation(btn, function () {
         var rec = appState.sleepLogs.find(function (x) { return x.id === btn.dataset.editSleep; });
         if (rec) openEditSleepSheet(rec);
-      });
-    });
-
-    mainView.querySelectorAll('[data-del-sleep]').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        var rec = appState.sleepLogs.find(function (s) { return s.id === btn.dataset.delSleep; });
-        if (rec) deleteRecordWithUndo('sleepLogs', rec, '已删除睡眠记录', false);
       });
     });
 
@@ -4135,7 +4208,7 @@
     });
 
     mainView.querySelectorAll('[data-chart-date]').forEach(function (hit) {
-      hit.addEventListener('click', function () {
+      bindButtonActivation(hit, function () {
         var d = hit.getAttribute('data-chart-date');
         if (!d) return;
         ui.activeDate = d;
@@ -4281,14 +4354,18 @@
           onConfirm: function () {
             openConfirmSheet({
               title: '最后确认清空',
-              message: '清空后所有本地饮食、训练、体重与睡眠记录均无法撤销，是否立即清空？',
+              message: '清空后所有本地饮食、训练、体重、睡眠记录与已保存的 AI 配置均无法撤销，是否立即清空？',
               confirmLabel: '立即永久清空',
               cancelLabel: '我再想想',
               danger: true,
               onConfirm: function () {
+                clearAiConfig();
+                if (Timer) Timer.stop();
+                ui.tab = 'today';
+                ui.todaySubTab = 'overview';
                 DB.clearAllData(dbConn)
                   .then(reloadFromDB)
-                  .then(function () { showToast('已清空全部本地数据'); });
+                  .then(function () { showToast('已清空全部本地数据与 AI 配置'); });
               }
             });
           }
@@ -4321,9 +4398,10 @@
       return;
     }
 
+    var topProg = null;
     var topLvBtn = document.getElementById('btnTopLevel');
     if (topLvBtn && Insights) {
-      var topProg = Insights.computeProgression(ui.todayDate, appState, appStateIndex);
+      topProg = Insights.computeProgression(ui.todayDate, appState, appStateIndex);
       topLvBtn.style.display = 'inline-flex';
       var topLvText = document.getElementById('topLvText');
       var topLvFill = document.getElementById('topLvFill');
@@ -4343,7 +4421,7 @@
     renderWeekStrip();
 
     if (ui.tab === 'today') {
-      mainView.innerHTML = renderTodayTab();
+      mainView.innerHTML = renderTodayTab(topProg);
     } else if (ui.tab === 'diet') {
       mainView.innerHTML = renderDietTab();
     } else if (ui.tab === 'workout') {
@@ -4418,7 +4496,8 @@
   if (Timer) {
     Timer.subscribe(function (st) {
       if (!restTimerPill || !restTimerPillText) return;
-      if (st.running) {
+      var hasProfile = Boolean(appState && appState.profileSnapshots && appState.profileSnapshots.length > 0);
+      if (st.running && hasProfile) {
         restTimerPill.hidden = false;
         restTimerPillText.textContent = st.formatted;
       } else {

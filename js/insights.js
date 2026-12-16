@@ -37,6 +37,27 @@
     return Math.round(n);
   }
 
+  function hasValidWeight(bodyLog) {
+    return Boolean(bodyLog && typeof bodyLog.weightKg === 'number' && Number.isFinite(bodyLog.weightKg) && bodyLog.weightKg > 0);
+  }
+
+  function validateAiBaseUrl(baseUrl) {
+    var raw = String(baseUrl || '').trim();
+    if (!raw) return { valid: false, error: '请填写有效的 http(s) 接口地址' };
+    try {
+      var parsed = new URL(raw);
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        return { valid: false, error: '接口地址仅支持 http:// 或 https:// 协议' };
+      }
+      if (!parsed.hostname) {
+        return { valid: false, error: '接口地址缺少有效域名' };
+      }
+      return { valid: true, normalized: raw.replace(/\/+$/, '') };
+    } catch (_) {
+      return { valid: false, error: '接口地址格式无效，请输入 http(s):// 开头的完整地址' };
+    }
+  }
+
   function getWaterTargetMl(weightKg) {
     var w = Number(weightKg) || 70;
     var raw = Math.round((w * 33) / 50) * 50;
@@ -116,12 +137,7 @@
       segIndex: segIndex,
       markerPct: round1(pct),
       healthyMinKg: round1(18.5 * hm * hm),
-      healthyMaxKg: round1(23.9 * hm * hm),
-      thresholds: [
-        round1(18.5 * hm * hm),
-        round1(24.0 * hm * hm),
-        round1(28.0 * hm * hm)
-      ]
+      healthyMaxKg: round1(23.9 * hm * hm)
     };
   }
 
@@ -138,7 +154,6 @@
     var acuteLoad = 0;
     var chronicLoad = 0;
     var recentDaysMap = {};
-    var recentStrengthSets = 0;
     var recentCardioMin = 0;
 
     for (var i = 0; i < workouts.length; i++) {
@@ -151,7 +166,6 @@
       if (w.date >= d7Start) {
         acuteLoad += load;
         recentDaysMap[w.date] = true;
-        if (w.type === 'strength' && Array.isArray(w.sets)) recentStrengthSets += w.sets.length;
         if (w.type === 'cardio') recentCardioMin += Number(w.durationMin) || 0;
       }
     }
@@ -206,7 +220,6 @@
       chronicDaily: chronicDaily,
       ratio: ratio,
       activeDays7: activeDays7,
-      recentStrengthSets: recentStrengthSets,
       recentCardioMin: round0(recentCardioMin),
       statusLabel: statusLabel,
       tone: tone,
@@ -503,10 +516,8 @@
         var wt = Number(w.sets[s].weightKg) || 0;
         var reps = Number(w.sets[s].reps) || 0;
         if (wt > maxW) maxW = round1(wt);
-        if (wt > 0 && reps > 0) {
-          var e1rm = reps === 1 ? wt : wt * (1 + reps / 30);
-          if (e1rm > best1RM) best1RM = round1(e1rm);
-        }
+        var e1rm = Calc.calculateEstimated1RM(wt, reps);
+        if (e1rm > best1RM) best1RM = e1rm;
       }
       var vol = Calc.calculateStrengthVolume(w.sets, w.isUnilateral);
       var prev = byName[w.name];
@@ -530,8 +541,10 @@
 
   /**
    * Detect if a newly saved strength workout sets a new personal record compared to prior logs.
+   * Never triggers when editing an existing record (via opts.isEditing or matching an existing ID in allWorkouts).
    */
-  function detectNewStrengthPR(newWorkout, allWorkouts) {
+  function detectNewStrengthPR(newWorkout, allWorkouts, opts) {
+    if (opts && opts.isEditing) return { isPR: false };
     if (!newWorkout || newWorkout.type !== 'strength' || !newWorkout.name || !Array.isArray(newWorkout.sets) || newWorkout.sets.length === 0) {
       return { isPR: false };
     }
@@ -541,10 +554,8 @@
       var wt = Number(newWorkout.sets[i].weightKg) || 0;
       var reps = Number(newWorkout.sets[i].reps) || 0;
       if (wt > curMax) curMax = round1(wt);
-      if (wt > 0 && reps > 0) {
-        var e1 = reps === 1 ? wt : wt * (1 + reps / 30);
-        if (e1 > cur1RM) cur1RM = round1(e1);
-      }
+      var e1 = Calc.calculateEstimated1RM(wt, reps);
+      if (e1 > cur1RM) cur1RM = e1;
     }
     if (curMax <= 0) return { isPR: false };
 
@@ -554,17 +565,19 @@
     var list = Array.isArray(allWorkouts) ? allWorkouts : [];
     for (var j = 0; j < list.length; j++) {
       var w = list[j];
-      if (!w || w.id === newWorkout.id || w.type !== 'strength' || w.name !== newWorkout.name) continue;
+      if (!w) continue;
+      if (newWorkout.id && w.id === newWorkout.id) {
+        return { isPR: false };
+      }
+      if (w.type !== 'strength' || w.name !== newWorkout.name) continue;
       if (!Array.isArray(w.sets) || w.sets.length === 0) continue;
       priorCount += 1;
       for (var k = 0; k < w.sets.length; k++) {
         var pw = Number(w.sets[k].weightKg) || 0;
         var pr = Number(w.sets[k].reps) || 0;
         if (pw > prevMax) prevMax = round1(pw);
-        if (pw > 0 && pr > 0) {
-          var pe1 = pr === 1 ? pw : pw * (1 + pr / 30);
-          if (pe1 > prev1RM) prev1RM = round1(pe1);
-        }
+        var pe1 = Calc.calculateEstimated1RM(pw, pr);
+        if (pe1 > prev1RM) prev1RM = pe1;
       }
     }
     if (priorCount === 0) return { isPR: false };
@@ -575,6 +588,43 @@
       return { isPR: true, kind: 'est1RM', label: '估测 1RM 新纪录', value: cur1RM, prevValue: prev1RM, unit: 'kg' };
     }
     return { isPR: false };
+  }
+
+  /**
+   * Single source of truth for per-day XP and completion criteria used by both
+   * cumulative totalXp and today's dailyTasks / todayEarnedXp.
+   */
+  function computeDayXpBreakdown(daySum, waterMl, waterTargetMl) {
+    var dietXp = (daySum.hasDietLogs ? 10 : 0) + (daySum.isDietComplete ? 20 : 0);
+    var proteinMet = Boolean(daySum.proteinMet);
+    var proteinXp = proteinMet ? 25 : 0;
+    var workoutDone = daySum.workoutCount > 0;
+    var workoutXp = workoutDone ? 35 : 0;
+    var waterMet = waterTargetMl > 0 && waterMl >= waterTargetMl;
+    var waterXp = waterMet ? 15 : 0;
+    var mainSleepMin = daySum.mainSleep
+      ? (Calc.calculateSleepDurationMin(daySum.mainSleep.bedTime, daySum.mainSleep.wakeTime, daySum.mainSleep.bedDate, daySum.mainSleep.wakeDate) || 0)
+      : 0;
+    var goodSleep = mainSleepMin >= 420;
+    var sleepXp = goodSleep ? 20 : (mainSleepMin > 0 ? 10 : 0);
+    var hasWeight = hasValidWeight(daySum.bodyLog);
+    var bodyXp = hasWeight ? 10 : 0;
+
+    return {
+      dietXp: dietXp,
+      proteinMet: proteinMet,
+      proteinXp: proteinXp,
+      workoutDone: workoutDone,
+      workoutXp: workoutXp,
+      waterMet: waterMet,
+      waterXp: waterXp,
+      mainSleepMin: mainSleepMin,
+      goodSleep: goodSleep,
+      sleepXp: sleepXp,
+      hasWeight: hasWeight,
+      bodyXp: bodyXp,
+      totalDayXp: dietXp + proteinXp + workoutXp + waterXp + sleepXp + bodyXp
+    };
   }
 
   /**
@@ -598,36 +648,31 @@
     var totalWorkoutSessions = 0;
     var totalWorkoutMin = 0;
     var totalStrengthVolumeKg = 0;
-    var totalCardioKcal = 0;
     var totalProteinMetDays = 0;
-    var totalWaterMetDays = 0;
     var totalGoodSleepDays = 0;
 
     var weekStart = Calc.addDays(todayStr, -6);
     var weekWorkoutDays = 0;
     var weekProteinMetDays = 0;
     var weekGoodSleepDays = 0;
-    var weekDietCompleteDays = 0;
     var weekWaterMetDays = 0;
 
     for (var i = 0; i < activeDates.length; i++) {
       var d = activeDates[i];
       var daySum = Calc.summarizeDay(d, state, idx);
       var inWeek = d >= weekStart && d <= todayStr;
+      var wMl = getWaterMlForDate(d, state, idx);
+      var wTarget = getWaterTargetMl(daySum.effectiveWeightKg);
+      var dayXp = computeDayXpBreakdown(daySum, wMl, wTarget);
 
-      if (daySum.hasDietLogs) totalXp += 10;
-      if (daySum.isDietComplete) {
-        totalXp += 20;
-        if (inWeek) weekDietCompleteDays += 1;
-      }
-      if (daySum.hasDietLogs && daySum.targets.proteinG > 0 && daySum.proteinG >= daySum.targets.proteinG * 0.9) {
-        totalXp += 25;
+      totalXp += dayXp.totalDayXp;
+
+      if (dayXp.proteinMet) {
         totalProteinMetDays += 1;
         if (inWeek) weekProteinMetDays += 1;
       }
 
       if (daySum.workoutCount > 0) {
-        totalXp += Math.min(2, daySum.workoutCount) * 35;
         totalWorkoutSessions += daySum.workoutCount;
         totalStrengthVolumeKg = round0(totalStrengthVolumeKg + daySum.strengthVolumeKg);
         if (inWeek) weekWorkoutDays += 1;
@@ -636,31 +681,16 @@
           var wItem = dayWos[wi];
           var dur = Number(wItem.durationMin) || (wItem.type === 'strength' ? Math.round(((wItem.sets || []).length) * 2.5) : 30);
           totalWorkoutMin += dur;
-          if (wItem.type === 'cardio') {
-            totalCardioKcal += Calc.getWorkoutNetKcal(wItem, daySum.effectiveWeightKg);
-          }
         }
       }
 
-      if (daySum.bodyLog) totalXp += 10;
-
-      if (daySum.mainSleep) {
-        var mMin = Calc.calculateSleepDurationMin(daySum.mainSleep.bedTime, daySum.mainSleep.wakeTime, daySum.mainSleep.bedDate, daySum.mainSleep.wakeDate) || 0;
-        if (mMin >= 420) {
-          totalXp += 20;
-          totalGoodSleepDays += 1;
-          if (inWeek) weekGoodSleepDays += 1;
-        } else if (mMin > 0) {
-          totalXp += 10;
-        }
+      if (dayXp.goodSleep) {
+        totalGoodSleepDays += 1;
+        if (inWeek) weekGoodSleepDays += 1;
       }
 
-      var wMl = getWaterMlForDate(d, state, idx);
-      var wTarget = getWaterTargetMl(daySum.effectiveWeightKg);
-      if (wMl >= wTarget) {
-        totalXp += 15;
-        totalWaterMetDays += 1;
-        if (inWeek) weekWaterMetDays += 1;
+      if (dayXp.waterMet && inWeek) {
+        weekWaterMetDays += 1;
       }
     }
 
@@ -686,33 +716,46 @@
       cursor = Calc.addDays(cursor, -1);
     }
 
-    // Today's daily tasks
-    var todayScores = computeDailyScores(todayStr, state, idx);
-    var todaySum = todayScores.summary;
-    var proteinMetToday = todaySum.hasDietLogs && todaySum.targets.proteinG > 0 && todaySum.proteinG >= todaySum.targets.proteinG * 0.9;
+    // Today's daily tasks (computed via the exact same per-day XP breakdown)
+    var todaySum = Calc.summarizeDay(todayStr, state, idx);
+    var todayWaterMl = getWaterMlForDate(todayStr, state, idx);
+    var todayWaterTargetMl = getWaterTargetMl(todaySum.effectiveWeightKg);
+    var todayXp = computeDayXpBreakdown(todaySum, todayWaterMl, todayWaterTargetMl);
+    var rawProteinReached = todaySum.targets.proteinG > 0 && todaySum.proteinG >= todaySum.targets.proteinG * 0.9;
+
+    var sleepProgressText = '待记录';
+    if (todayXp.mainSleepMin > 0) {
+      var sleepDurLabel = Math.floor(todayXp.mainSleepMin / 60) + 'h ' + (todayXp.mainSleepMin % 60) + 'm';
+      sleepProgressText = todayXp.goodSleep ? sleepDurLabel : (sleepDurLabel + '（不足7h，已得 +10）');
+    }
 
     var dailyTasks = [
       {
         id: 'task-diet',
         title: '记录今日饮食并打卡',
         xp: 30,
+        earnedXp: todayXp.dietXp,
         done: todaySum.isDietComplete,
-        progressText: todaySum.isDietComplete ? '已完成' : (todaySum.hasDietLogs ? '已记 ' + todaySum.intakeKcal + ' kcal' : '待记录'),
+        progressText: todaySum.isDietComplete ? '已完成' : (todaySum.hasDietLogs ? '已记 ' + todaySum.intakeKcal + ' kcal（已得 +10）' : '待记录'),
         nav: 'diet'
       },
       {
         id: 'task-protein',
-        title: '蛋白质达到目标 90%',
+        title: '打卡且蛋白质达标 90%',
         xp: 25,
-        done: proteinMetToday,
-        progressText: todaySum.proteinG + '/' + todaySum.targets.proteinG + 'g',
+        earnedXp: todayXp.proteinXp,
+        done: todayXp.proteinMet,
+        progressText: rawProteinReached && !todaySum.isDietComplete
+          ? (todaySum.proteinG + '/' + todaySum.targets.proteinG + 'g（待饮食打卡）')
+          : (todaySum.proteinG + '/' + todaySum.targets.proteinG + 'g'),
         nav: 'diet'
       },
       {
         id: 'task-workout',
         title: '完成 1 次力量或有氧训练',
         xp: 35,
-        done: todaySum.workoutCount > 0,
+        earnedXp: todayXp.workoutXp,
+        done: todayXp.workoutDone,
         progressText: todaySum.workoutCount > 0 ? '已完成 ' + todaySum.workoutCount + ' 项' : '0/1 次',
         nav: 'workout'
       },
@@ -720,24 +763,27 @@
         id: 'task-water',
         title: '今日饮水达标',
         xp: 15,
-        done: todayScores.water.ml >= todayScores.water.targetMl,
-        progressText: todayScores.water.ml + '/' + todayScores.water.targetMl + ' ml',
+        earnedXp: todayXp.waterXp,
+        done: todayXp.waterMet,
+        progressText: todayWaterMl + '/' + todayWaterTargetMl + ' ml',
         nav: 'water'
       },
       {
         id: 'task-sleep',
-        title: '记录昨晚睡眠（≥7h 满额）',
+        title: '主睡眠满 7 小时',
         xp: 20,
-        done: Boolean(todaySum.mainSleep),
-        progressText: todaySum.mainSleep ? Math.floor(todayScores.sleep.mainSleepMin / 60) + 'h ' + (todayScores.sleep.mainSleepMin % 60) + 'm' : '待记录',
+        earnedXp: todayXp.sleepXp,
+        done: todayXp.goodSleep,
+        progressText: sleepProgressText,
         nav: 'sleep'
       },
       {
         id: 'task-body',
         title: '记录今日体重',
         xp: 10,
-        done: Boolean(todaySum.bodyLog),
-        progressText: todaySum.bodyLog ? todaySum.bodyLog.weightKg + ' kg' : '待记录',
+        earnedXp: todayXp.bodyXp,
+        done: todayXp.hasWeight,
+        progressText: todayXp.hasWeight ? todaySum.bodyLog.weightKg + ' kg' : '待记录',
         nav: 'body'
       }
     ];
@@ -750,8 +796,8 @@
     ];
 
     var badges = [
-      { id: 'b-streak-3', name: '3天连击', desc: '连续记录 3 天', unlocked: streakDays >= 3 || activeDates.length >= 3, tone: 'teal' },
-      { id: 'b-streak-7', name: '一周自律', desc: '连续记录 7 天', unlocked: streakDays >= 7 || activeDates.length >= 7, tone: 'emerald' },
+      { id: 'b-streak-3', name: '3天连击', desc: '连续记录 3 天', unlocked: streakDays >= 3, tone: 'teal' },
+      { id: 'b-streak-7', name: '一周自律', desc: '连续记录 7 天', unlocked: streakDays >= 7, tone: 'emerald' },
       { id: 'b-pr-1', name: '破纪录者', desc: '建立首个力量 PR', unlocked: prList.length >= 1, tone: 'amber' },
       { id: 'b-vol-10k', name: '十吨铁人', desc: '累计力量容量 ≥ 10,000 kg', unlocked: totalStrengthVolumeKg >= 10000, tone: 'indigo' },
       { id: 'b-pro-5', name: '蛋白达人', desc: '累计蛋白达标 5 天', unlocked: totalProteinMetDays >= 5, tone: 'teal' },
@@ -759,7 +805,7 @@
     ];
 
     var dailyDoneCount = dailyTasks.filter(function (x) { return x.done; }).length;
-    var todayEarnedXp = dailyTasks.reduce(function (acc, t) { return acc + (t.done ? t.xp : 0); }, 0);
+    var todayEarnedXp = todayXp.totalDayXp;
 
     return {
       level: level,
@@ -779,15 +825,9 @@
       prList: prList,
       allData: {
         totalActiveDays: activeDates.length,
-        totalWorkoutDays: workoutDates.length,
         totalWorkoutSessions: totalWorkoutSessions,
         totalWorkoutMin: round0(totalWorkoutMin),
         totalStrengthVolumeKg: round0(totalStrengthVolumeKg),
-        totalCardioKcal: round0(totalCardioKcal),
-        totalDietLogs: ((state && state.dietLogs) || []).length,
-        totalBodyLogs: ((state && state.bodyLogs) || []).length,
-        totalSleepLogs: ((state && state.sleepLogs) || []).length,
-        totalWaterMetDays: totalWaterMetDays,
         prCount: prList.length
       }
     };
@@ -804,8 +844,12 @@
     var goalMode = summary.profile.goalMode || 'maintain';
     var goalLabel = (Calc.GOAL_DEFAULTS[goalMode] || Calc.GOAL_DEFAULTS.maintain).label;
     var load = scores.workout.load;
-    var muscle7 = computeMuscleHeatmap(dateStr, state, 7);
-    var wt7 = Calc.getWeightTrendPoints((state && state.bodyLogs) || [], dateStr, 7);
+    var muscle7 = (scope === 'workout' || (scope !== 'diet' && scope !== 'sleep'))
+      ? computeMuscleHeatmap(dateStr, state, 7)
+      : null;
+    var wt7 = (scope !== 'diet' && scope !== 'workout' && scope !== 'sleep')
+      ? Calc.getWeightTrendPoints((state && state.bodyLogs) || [], dateStr, 7)
+      : null;
 
     var bullets = [];
     var headline = '';
@@ -941,7 +985,11 @@
     if (!aiConfig || !aiConfig.apiKey || !aiConfig.baseUrl) {
       return Promise.reject(new Error('尚未配置 AI API Key'));
     }
-    var base = String(aiConfig.baseUrl).replace(/\/+$/, '');
+    var urlCheck = validateAiBaseUrl(aiConfig.baseUrl);
+    if (!urlCheck.valid) {
+      return Promise.reject(new Error(urlCheck.error));
+    }
+    var base = urlCheck.normalized;
     var url = /\/chat\/completions$/i.test(base) ? base : (base + '/chat/completions');
     var prompt = buildAiPromptContext(scope, dateStr, state, stateIndex);
     if (customQuestion && String(customQuestion).trim()) {
@@ -1006,6 +1054,7 @@
     computeProgression: computeProgression,
     generateInsights: generateInsights,
     buildAiPromptContext: buildAiPromptContext,
+    validateAiBaseUrl: validateAiBaseUrl,
     requestRemoteAiInsight: requestRemoteAiInsight
   };
 });

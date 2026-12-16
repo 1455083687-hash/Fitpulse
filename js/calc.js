@@ -612,7 +612,7 @@
     var hasDietLogs = dayMeals.length > 0;
     var isDietComplete = Boolean(completionRec && completionRec.isComplete && hasDietLogs);
     var netBalanceKcal = round0(intakeKcal - targets.tdee);
-    var proteinMet = isDietComplete && proteinG >= targets.proteinG * 0.9;
+    var proteinMet = isDietComplete && targets.proteinG > 0 && proteinG >= targets.proteinG * 0.9;
 
     var daySleeps = index ? (index.sleepByDate[dateStr] || []) : state.sleepLogs.filter(function (x) { return x.date === dateStr; });
     var totalSleepMin = 0;
@@ -1363,6 +1363,16 @@
   }
 
   /**
+   * Epley estimated 1RM formula (returns 0 for non-positive weight/reps; weight itself for 1 rep).
+   */
+  function calculateEstimated1RM(weightKg, reps) {
+    var w = Number(weightKg) || 0;
+    var r = Number(reps) || 0;
+    if (w <= 0 || r <= 0) return 0;
+    return round1(r === 1 ? w : w * (1 + r / 30));
+  }
+
+  /**
    * Return distinct logged strength exercise names ordered by most recent usage then frequency.
    */
   function getLoggedStrengthExerciseNames(workoutLogs) {
@@ -1408,10 +1418,8 @@
         var wt = Number(w.sets[s].weightKg) || 0;
         var reps = Number(w.sets[s].reps) || 0;
         if (wt > bucket.maxWeightKg) bucket.maxWeightKg = round1(wt);
-        if (wt > 0 && reps > 0) {
-          var e1rm = reps === 1 ? wt : wt * (1 + reps / 30);
-          if (e1rm > bucket.est1RM) bucket.est1RM = round1(e1rm);
-        }
+        var e1rm = calculateEstimated1RM(wt, reps);
+        if (e1rm > bucket.est1RM) bucket.est1RM = e1rm;
       }
     }
 
@@ -1495,6 +1503,7 @@
     calculateCardioNetKcal: calculateCardioNetKcal,
     calculateStrengthNetKcal: calculateStrengthNetKcal,
     computeDropSetWeight: computeDropSetWeight,
+    calculateEstimated1RM: calculateEstimated1RM,
     calculateStrengthVolume: calculateStrengthVolume,
     getWorkoutNetKcal: getWorkoutNetKcal,
     getSleepIntervalRange: getSleepIntervalRange,

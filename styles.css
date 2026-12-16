@@ -282,12 +282,14 @@ svg {
   display: flex;
   align-items: center;
   gap: 6px;
+  flex-shrink: 0;
 }
 
 .theme-toggle-btn {
   position: relative;
   width: 32px;
   height: 32px;
+  flex-shrink: 0;
   border-radius: 50%;
   border: 1px solid var(--border-subtle);
   background: var(--bg-card);
@@ -321,14 +323,6 @@ svg {
   align-items: center;
   gap: 6px;
   min-width: 0;
-}
-
-.brand-dot {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: var(--accent-teal);
-  box-shadow: 0 0 10px rgba(45, 212, 191, 0.65);
 }
 
 .brand-title {
@@ -387,22 +381,86 @@ svg {
   background: var(--accent-teal);
 }
 
-@media (max-width: 355px) {
-  .lv-mini-bar {
-    display: none;
+@media (max-width: 400px) {
+  .top-bar {
+    padding-left: 10px;
+    padding-right: 10px;
+    gap: 4px;
+  }
+  .brand-wrap {
+    gap: 4px;
   }
   .brand-title {
     font-size: 15.5px;
   }
+  .lv-mini-bar {
+    display: none;
+  }
+  .top-actions {
+    gap: 4px;
+  }
+  .date-nav {
+    gap: 2px;
+    padding: 2px 4px;
+  }
+  .date-nav button {
+    width: 24px;
+    height: 24px;
+  }
+  .date-label {
+    font-size: 11.5px;
+    padding: 0 2px;
+  }
+  .date-nav button.date-today-btn {
+    height: 24px;
+    padding: 0 7px;
+    font-size: 11px;
+  }
+  .theme-toggle-btn {
+    width: 30px;
+    height: 30px;
+  }
 }
 
-.demo-pill {
-  font-size: 11px;
-  padding: 2px 7px;
-  border-radius: 999px;
-  background: var(--accent-teal-soft);
-  color: var(--accent-teal);
-  font-weight: 500;
+@media (max-width: 350px) {
+  .top-bar {
+    padding-left: 8px;
+    padding-right: 8px;
+  }
+  .brand-wrap {
+    gap: 3px;
+  }
+  .brand-title {
+    font-size: 14px;
+  }
+  .lv-chip {
+    font-size: 10.5px;
+    padding: 2px 5px 2px 4px;
+    gap: 3px;
+  }
+  .lv-dot {
+    width: 5px;
+    height: 5px;
+  }
+  .top-actions {
+    gap: 3px;
+  }
+  .date-nav {
+    gap: 1px;
+    padding: 2px 3px;
+  }
+  .date-label {
+    font-size: 11px;
+    padding: 0 1px;
+  }
+  .date-nav button.date-today-btn {
+    padding: 0 6px;
+    font-size: 10.5px;
+  }
+  .theme-toggle-btn {
+    width: 28px;
+    height: 28px;
+  }
 }
 
 .date-nav {
@@ -413,6 +471,7 @@ svg {
   border: 1px solid var(--border-subtle);
   border-radius: 999px;
   padding: 3px 6px;
+  flex-shrink: 0;
 }
 
 .date-nav button {
@@ -427,6 +486,7 @@ svg {
   display: grid;
   place-items: center;
   font-size: 14px;
+  flex-shrink: 0;
 }
 
 .date-nav button::before {
@@ -480,6 +540,8 @@ svg {
   padding: 0 9px;
   font-size: 11px;
   font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
   background: var(--accent-teal-soft);
   color: var(--accent-teal);
 }
@@ -2880,4 +2942,9 @@ details.weekly-circ-box[open] > summary::after {
   color: var(--text-primary);
   line-height: 1.55;
   white-space: pre-wrap;
+}
+
+:where([role="button"], .chart-hit, .m-zone):focus-visible {
+  outline: 2px solid var(--accent-teal);
+  outline-offset: 2px;
 }

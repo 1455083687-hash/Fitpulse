@@ -148,7 +148,7 @@
           valTag +
           dayLbl;
       }
-      return '<g class="chart-hit" data-chart-date="' + d.date + '" role="button" tabindex="0">' +
+      return '<g class="chart-hit" data-chart-date="' + d.date + '" role="button" tabindex="0" aria-label="查看 ' + d.date + ' 热量记录">' +
         '<rect x="' + hitX + '" y="0" width="' + slotW.toFixed(1) + '" height="' + h + '" fill="transparent" />' +
         inner +
       '</g>';
@@ -188,7 +188,7 @@
       var circles = pts.map(function (p) {
         var cx = xPos(p.idx).toFixed(1);
         var cy = yPos(p.val).toFixed(1);
-        return '<g class="chart-hit" data-chart-date="' + p.date + '" role="button" tabindex="0">' +
+        return '<g class="chart-hit" data-chart-date="' + p.date + '" role="button" tabindex="0" aria-label="查看 ' + p.date + ' 体重 ' + p.val + ' kg">' +
           '<circle cx="' + cx + '" cy="' + cy + '" r="12" fill="transparent" />' +
           '<circle cx="' + cx + '" cy="' + cy + '" r="4" fill="var(--accent-teal)" stroke="var(--bg-card)" stroke-width="2" />' +
           '<text x="' + cx + '" y="' + (Number(cy) - 8) + '" fill="var(--text-primary)" font-size="10" font-weight="600" text-anchor="middle">' + p.val + '</text>' +
@@ -241,7 +241,7 @@
       if (idx === mapped.length - 1 || (idx === 0 && mapped.length > 1 && Math.abs(mapped[mapped.length - 1].x - pt.x) > 42)) {
         labelHtml = '<text x="' + pt.x.toFixed(1) + '" y="' + Math.max(11, pt.y - 7).toFixed(1) + '" fill="var(--text-primary)" font-size="9.5" font-weight="600" text-anchor="middle">' + pt.val + '</text>';
       }
-      return '<g class="chart-hit" data-chart-date="' + pt.date + '" role="button" tabindex="0">' +
+      return '<g class="chart-hit" data-chart-date="' + pt.date + '" role="button" tabindex="0" aria-label="查看 ' + pt.date + ' 体重 ' + pt.val + ' kg">' +
         '<circle cx="' + pt.x.toFixed(1) + '" cy="' + pt.y.toFixed(1) + '" r="10" fill="transparent" />' +
         '<circle cx="' + pt.x.toFixed(1) + '" cy="' + pt.y.toFixed(1) + '" r="' + r + '" fill="var(--accent-teal)" stroke="var(--bg-card)" stroke-width="1.5" />' +
         labelHtml +
@@ -306,7 +306,7 @@
       var showLabel = idx === mapped.length - 1 || (idx === 0 && mapped.length <= 8) || (isPr && mapped.length <= 12);
       var r = isPr ? 4.4 : 3.2;
       var fill = isPr ? 'var(--accent-amber)' : 'var(--accent-indigo)';
-      return '<g class="chart-hit" data-chart-date="' + pt.date + '" role="button" tabindex="0">' +
+      return '<g class="chart-hit" data-chart-date="' + pt.date + '" role="button" tabindex="0" aria-label="查看 ' + pt.date + ' 训练数据 ' + pt.val + '">' +
         '<circle cx="' + pt.x.toFixed(1) + '" cy="' + pt.y.toFixed(1) + '" r="10" fill="transparent" />' +
         '<circle cx="' + pt.x.toFixed(1) + '" cy="' + pt.y.toFixed(1) + '" r="' + r + '" fill="' + fill + '" stroke="var(--bg-card)" stroke-width="1.6" />' +
         (showLabel ? '<text x="' + pt.x.toFixed(1) + '" y="' + Math.max(11, pt.y - 7).toFixed(1) + '" fill="' + (isPr ? 'var(--accent-amber)' : 'var(--text-primary)') + '" font-size="9" font-weight="600" text-anchor="middle">' + pt.val + '</text>' : '') +
@@ -449,38 +449,38 @@
           '<circle cx="60" cy="18" r="11" fill="var(--body-base)" />' +
           '<rect x="55" y="28" width="10" height="7" rx="3" fill="var(--body-base)" />' +
           '<path d="M 38 38 Q 60 33 82 38 L 78 92 Q 60 98 42 92 Z" fill="var(--body-base)" />' +
-          '<ellipse cx="34" cy="45" rx="9" ry="7.5" fill="' + cShoulders + '" class="m-zone" data-inspect-muscle="肩" />' +
-          '<ellipse cx="86" cy="45" rx="9" ry="7.5" fill="' + cShoulders + '" class="m-zone" data-inspect-muscle="肩" />' +
-          '<path d="M 41 42 Q 50 40 59 44 L 58 60 Q 48 62 40 56 Z" fill="' + cChest + '" class="m-zone" data-inspect-muscle="胸" />' +
-          '<path d="M 79 42 Q 70 40 61 44 L 62 60 Q 72 62 80 56 Z" fill="' + cChest + '" class="m-zone" data-inspect-muscle="胸" />' +
-          '<rect x="48" y="63" width="24" height="28" rx="6" fill="' + cCore + '" class="m-zone" data-inspect-muscle="核心" />' +
+          '<ellipse cx="34" cy="45" rx="9" ry="7.5" fill="' + cShoulders + '" class="m-zone" data-inspect-muscle="肩" role="button" tabindex="0" aria-label="查看肩部训练明细" />' +
+          '<ellipse cx="86" cy="45" rx="9" ry="7.5" fill="' + cShoulders + '" class="m-zone" data-inspect-muscle="肩" role="button" tabindex="0" aria-label="查看肩部训练明细" />' +
+          '<path d="M 41 42 Q 50 40 59 44 L 58 60 Q 48 62 40 56 Z" fill="' + cChest + '" class="m-zone" data-inspect-muscle="胸" role="button" tabindex="0" aria-label="查看胸部训练明细" />' +
+          '<path d="M 79 42 Q 70 40 61 44 L 62 60 Q 72 62 80 56 Z" fill="' + cChest + '" class="m-zone" data-inspect-muscle="胸" role="button" tabindex="0" aria-label="查看胸部训练明细" />' +
+          '<rect x="48" y="63" width="24" height="28" rx="6" fill="' + cCore + '" class="m-zone" data-inspect-muscle="核心" role="button" tabindex="0" aria-label="查看核心训练明细" />' +
           '<line x1="60" y1="64" x2="60" y2="90" stroke="var(--bg-card)" stroke-width="1.2" opacity="0.7" />' +
           '<line x1="49" y1="72" x2="71" y2="72" stroke="var(--bg-card)" stroke-width="1" opacity="0.7" />' +
           '<line x1="49" y1="81" x2="71" y2="81" stroke="var(--bg-card)" stroke-width="1" opacity="0.7" />' +
-          '<path d="M 27 52 L 36 52 L 33 98 L 23 96 Z" fill="' + cArms + '" class="m-zone" data-inspect-muscle="手臂" />' +
-          '<path d="M 93 52 L 84 52 L 87 98 L 97 96 Z" fill="' + cArms + '" class="m-zone" data-inspect-muscle="手臂" />' +
-          '<path d="M 42 96 L 58 96 L 56 144 L 44 144 Z" fill="' + cLegs + '" class="m-zone" data-inspect-muscle="腿" />' +
-          '<path d="M 78 96 L 62 96 L 64 144 L 76 144 Z" fill="' + cLegs + '" class="m-zone" data-inspect-muscle="腿" />' +
-          '<path d="M 45 147 L 55 147 L 54 180 L 46 180 Z" fill="' + cLegs + '" opacity="0.82" class="m-zone" data-inspect-muscle="腿" />' +
-          '<path d="M 75 147 L 65 147 L 66 180 L 74 180 Z" fill="' + cLegs + '" opacity="0.82" class="m-zone" data-inspect-muscle="腿" />' +
+          '<path d="M 27 52 L 36 52 L 33 98 L 23 96 Z" fill="' + cArms + '" class="m-zone" data-inspect-muscle="手臂" role="button" tabindex="0" aria-label="查看手臂训练明细" />' +
+          '<path d="M 93 52 L 84 52 L 87 98 L 97 96 Z" fill="' + cArms + '" class="m-zone" data-inspect-muscle="手臂" role="button" tabindex="0" aria-label="查看手臂训练明细" />' +
+          '<path d="M 42 96 L 58 96 L 56 144 L 44 144 Z" fill="' + cLegs + '" class="m-zone" data-inspect-muscle="腿" role="button" tabindex="0" aria-label="查看腿部训练明细" />' +
+          '<path d="M 78 96 L 62 96 L 64 144 L 76 144 Z" fill="' + cLegs + '" class="m-zone" data-inspect-muscle="腿" role="button" tabindex="0" aria-label="查看腿部训练明细" />' +
+          '<path d="M 45 147 L 55 147 L 54 180 L 46 180 Z" fill="' + cLegs + '" opacity="0.82" class="m-zone" data-inspect-muscle="腿" role="button" tabindex="0" aria-label="查看腿部训练明细" />' +
+          '<path d="M 75 147 L 65 147 L 66 180 L 74 180 Z" fill="' + cLegs + '" opacity="0.82" class="m-zone" data-inspect-muscle="腿" role="button" tabindex="0" aria-label="查看腿部训练明细" />' +
         '</g>' +
         '<g transform="translate(162, 6)">' +
           '<text x="60" y="196" text-anchor="middle" fill="var(--text-muted)" font-size="10" font-weight="600">背面</text>' +
           '<circle cx="60" cy="18" r="11" fill="var(--body-base)" />' +
           '<rect x="55" y="28" width="10" height="7" rx="3" fill="var(--body-base)" />' +
           '<path d="M 38 38 Q 60 33 82 38 L 78 92 Q 60 98 42 92 Z" fill="var(--body-base)" />' +
-          '<ellipse cx="34" cy="45" rx="9" ry="7.5" fill="' + cShoulders + '" class="m-zone" data-inspect-muscle="肩" />' +
-          '<ellipse cx="86" cy="45" rx="9" ry="7.5" fill="' + cShoulders + '" class="m-zone" data-inspect-muscle="肩" />' +
-          '<path d="M 46 37 L 74 37 L 80 56 L 73 84 L 60 88 L 47 84 L 40 56 Z" fill="' + cBack + '" class="m-zone" data-inspect-muscle="背" />' +
+          '<ellipse cx="34" cy="45" rx="9" ry="7.5" fill="' + cShoulders + '" class="m-zone" data-inspect-muscle="肩" role="button" tabindex="0" aria-label="查看肩部训练明细" />' +
+          '<ellipse cx="86" cy="45" rx="9" ry="7.5" fill="' + cShoulders + '" class="m-zone" data-inspect-muscle="肩" role="button" tabindex="0" aria-label="查看肩部训练明细" />' +
+          '<path d="M 46 37 L 74 37 L 80 56 L 73 84 L 60 88 L 47 84 L 40 56 Z" fill="' + cBack + '" class="m-zone" data-inspect-muscle="背" role="button" tabindex="0" aria-label="查看背部训练明细" />' +
           '<line x1="60" y1="39" x2="60" y2="86" stroke="var(--bg-card)" stroke-width="1.3" opacity="0.65" />' +
-          '<path d="M 27 52 L 36 52 L 33 98 L 23 96 Z" fill="' + cArms + '" class="m-zone" data-inspect-muscle="手臂" />' +
-          '<path d="M 93 52 L 84 52 L 87 98 L 97 96 Z" fill="' + cArms + '" class="m-zone" data-inspect-muscle="手臂" />' +
-          '<path d="M 42 92 Q 51 89 59 95 L 58 109 Q 48 112 42 106 Z" fill="' + cLegs + '" class="m-zone" data-inspect-muscle="腿" />' +
-          '<path d="M 78 92 Q 69 89 61 95 L 62 109 Q 72 112 78 106 Z" fill="' + cLegs + '" class="m-zone" data-inspect-muscle="腿" />' +
-          '<path d="M 43 111 L 57 111 L 55 144 L 45 144 Z" fill="' + cLegs + '" class="m-zone" data-inspect-muscle="腿" />' +
-          '<path d="M 77 111 L 63 111 L 65 144 L 75 144 Z" fill="' + cLegs + '" class="m-zone" data-inspect-muscle="腿" />' +
-          '<path d="M 45 147 L 55 147 L 54 180 L 46 180 Z" fill="' + cLegs + '" opacity="0.82" class="m-zone" data-inspect-muscle="腿" />' +
-          '<path d="M 75 147 L 65 147 L 66 180 L 74 180 Z" fill="' + cLegs + '" opacity="0.82" class="m-zone" data-inspect-muscle="腿" />' +
+          '<path d="M 27 52 L 36 52 L 33 98 L 23 96 Z" fill="' + cArms + '" class="m-zone" data-inspect-muscle="手臂" role="button" tabindex="0" aria-label="查看手臂训练明细" />' +
+          '<path d="M 93 52 L 84 52 L 87 98 L 97 96 Z" fill="' + cArms + '" class="m-zone" data-inspect-muscle="手臂" role="button" tabindex="0" aria-label="查看手臂训练明细" />' +
+          '<path d="M 42 92 Q 51 89 59 95 L 58 109 Q 48 112 42 106 Z" fill="' + cLegs + '" class="m-zone" data-inspect-muscle="腿" role="button" tabindex="0" aria-label="查看腿部训练明细" />' +
+          '<path d="M 78 92 Q 69 89 61 95 L 62 109 Q 72 112 78 106 Z" fill="' + cLegs + '" class="m-zone" data-inspect-muscle="腿" role="button" tabindex="0" aria-label="查看腿部训练明细" />' +
+          '<path d="M 43 111 L 57 111 L 55 144 L 45 144 Z" fill="' + cLegs + '" class="m-zone" data-inspect-muscle="腿" role="button" tabindex="0" aria-label="查看腿部训练明细" />' +
+          '<path d="M 77 111 L 63 111 L 65 144 L 75 144 Z" fill="' + cLegs + '" class="m-zone" data-inspect-muscle="腿" role="button" tabindex="0" aria-label="查看腿部训练明细" />' +
+          '<path d="M 45 147 L 55 147 L 54 180 L 46 180 Z" fill="' + cLegs + '" opacity="0.82" class="m-zone" data-inspect-muscle="腿" role="button" tabindex="0" aria-label="查看腿部训练明细" />' +
+          '<path d="M 75 147 L 65 147 L 66 180 L 74 180 Z" fill="' + cLegs + '" opacity="0.82" class="m-zone" data-inspect-muscle="腿" role="button" tabindex="0" aria-label="查看腿部训练明细" />' +
         '</g>' +
       '</svg>';
   }
@@ -560,7 +560,7 @@
 
     var dotsHtml = points.map(function (p, idx) {
       var isKey = idx === minIdx || idx === maxIdx || idx === points.length - 1;
-      return '<g class="chart-hit" data-chart-date="' + p.date + '" role="button" tabindex="0">' +
+      return '<g class="chart-hit" data-chart-date="' + p.date + '" role="button" tabindex="0" aria-label="查看 ' + p.date + ' 体重 ' + p.weightKg.toFixed(1) + ' kg">' +
         '<circle cx="' + xAt(idx).toFixed(1) + '" cy="' + yAt(p.weightKg).toFixed(1) + '" r="10" fill="transparent" />' +
         '<circle cx="' + xAt(idx).toFixed(1) + '" cy="' + yAt(p.weightKg).toFixed(1) + '" r="' + (isKey ? 3.5 : 2.3) + '" fill="var(--bg-card)" stroke="var(--accent-teal)" stroke-width="' + (isKey ? 2.2 : 1.5) + '" />' +
       '</g>';
